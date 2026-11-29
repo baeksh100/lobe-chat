@@ -1,6 +1,10 @@
 import type { TaskItem } from '@lobechat/types';
+import pMap from 'p-map';
 
 import type { TaskTopicModel } from '@/database/models/taskTopic';
+
+/** Quota counts in flight at once; a page holds at most one per schedule. */
+const QUOTA_COUNT_CONCURRENCY = 8;
 
 interface QuotaFields {
   automationMode?: TaskItem['automationMode'];
@@ -30,8 +34,10 @@ export const resolveRemainingScheduledRuns = async (
     return [{ id: task.id, maxExecutions, since: new Date(startedAt) }];
   });
 
-  const counts = await Promise.all(
-    quotas.map(({ id, since }) => topicModel.countByTask(id, { since, triggers: ['schedule'] })),
+  const counts = await pMap(
+    quotas,
+    ({ id, since }) => topicModel.countByTask(id, { since, triggers: ['schedule'] }),
+    { concurrency: QUOTA_COUNT_CONCURRENCY },
   );
   return new Map(
     quotas.map(({ id, maxExecutions }, index) => [id, Math.max(0, maxExecutions - counts[index])]),
