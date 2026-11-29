@@ -3497,8 +3497,7 @@ export default {
   'taskList.bulk.unassignAgent': 'No agent',
   'taskList.bulk.unassignMember': 'Unassign member',
   'taskList.calendar.cardLabel': '{{time}} {{name}} · {{status}}',
-  'taskList.calendar.completedHint':
-    'Only completed tasks appear, on the day they were completed. Tasks without a date are not shown.',
+  'taskList.calendar.createOnDay': 'Schedule a task on this day',
   'taskList.calendar.dayFormat': 'ddd, MMM D',
   'taskList.calendar.empty.create': 'Create automated task',
   'taskList.calendar.empty.description':
@@ -3508,7 +3507,6 @@ export default {
   'taskList.calendar.more': '+{{count}} more',
   'taskList.calendar.nextMonth': 'Next month',
   'taskList.calendar.prevMonth': 'Previous month',
-  'taskList.calendar.status.completed': 'Completed',
   'taskList.calendar.status.failed': 'Failed',
   'taskList.calendar.status.planned': 'Planned',
   'taskList.calendar.status.running': 'Running',

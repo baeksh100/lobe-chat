@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { type LobeChatDatabase } from '@lobechat/database';
-import { tasks, taskTopics } from '@lobechat/database/schemas';
+import { taskTopics } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -117,26 +117,6 @@ describe('Task Router list runsBetween', () => {
         runsBetween: { from: new Date('2026-01-01T00:00:00Z'), to: NOVEMBER.to },
       }),
     ).rejects.toThrow();
-  });
-
-  it('narrows completed tasks to those completed inside completedBetween', async () => {
-    const complete = async (instruction: string, at: string) => {
-      const task = (await caller.create({ instruction })).data;
-      await serverDB
-        .update(tasks)
-        .set({ completedAt: new Date(at), status: 'completed' })
-        .where(eq(tasks.id, task.id));
-      return task.id;
-    };
-    const inside = await complete('Inside', '2026-11-05T10:00:00Z');
-    await complete('Before', '2026-10-31T23:00:00Z');
-    await complete('On the end bound', '2026-12-01T00:00:00Z');
-    await caller.create({ instruction: 'Never completed' });
-
-    const list = await caller.list({ completedBetween: NOVEMBER, statuses: ['completed'] });
-
-    expect(list.data.map((task) => task.id)).toEqual([inside]);
-    expect(list.total).toBe(1);
   });
 
   it('leaves rangeRuns off rows of a list that did not ask', async () => {

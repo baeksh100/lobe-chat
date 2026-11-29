@@ -74,8 +74,6 @@ export const listSchema = z.object({
   // misconfigured one cannot), false → its exact complement. Omitted leaves the
   // set unnarrowed.
   automated: z.boolean().optional(),
-  // Only tasks completed in `[from, to)`: the Tasks calendar's month grid.
-  completedBetween: calendarWindow.optional(),
   // Keep completed and canceled tasks only when closed within this look-back
   // window. Relative, so a client's query stays the same as time passes.
   completedWithin: z.enum(TASK_COMPLETED_WINDOWS).optional(),

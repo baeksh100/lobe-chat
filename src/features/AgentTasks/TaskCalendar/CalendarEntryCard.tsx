@@ -22,10 +22,9 @@ import { taskDetailPath } from '../shared/taskDetailPath';
 import { useTaskListOriginState } from '../shared/taskListOrigin';
 import type { CalendarRunOutcome, TaskCalendarEntry } from './calendarModel';
 
-type EntryStatus = CalendarRunOutcome | 'completed' | 'planned';
+type EntryStatus = CalendarRunOutcome | 'planned';
 
 const STATUS_VISUALS: Record<EntryStatus, { color: string; icon: LucideIcon }> = {
-  completed: { color: cssVar.colorSuccess, icon: CircleCheck },
   failed: { color: cssVar.colorError, icon: CircleX },
   planned: { color: cssVar.colorTextTertiary, icon: Clock },
   running: { color: cssVar.colorWarning, icon: LoaderCircle },
@@ -34,7 +33,6 @@ const STATUS_VISUALS: Record<EntryStatus, { color: string; icon: LucideIcon }> =
 };
 
 const STATUS_LABEL_KEYS = {
-  completed: 'taskList.calendar.status.completed',
   failed: 'taskList.calendar.status.failed',
   planned: 'taskList.calendar.status.planned',
   running: 'taskList.calendar.status.running',
@@ -109,9 +107,8 @@ interface CalendarEntryCardProps {
 }
 
 /**
- * One run, planned run or completed task on the calendar: when, what, who ran
- * it and how it went. A past run opens its own conversation; anything else
- * opens the task.
+ * One past or planned run on the calendar: when, what, who ran it and how it
+ * went. A past run opens its own conversation; a planned one opens the task.
  */
 export const CalendarEntryCard = memo<CalendarEntryCardProps>(({ entry, routeScope }) => {
   const { t } = useTranslation('chat');

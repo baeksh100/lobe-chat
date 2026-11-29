@@ -4,24 +4,23 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import dayjs, { type Dayjs } from 'dayjs';
 import { CalendarClockIcon, ChevronLeft, ChevronRight, Info, Plus } from 'lucide-react';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { normalizeDayjsLocale } from '@/utils/dayjsLocale';
 
 import type { TaskItemRouteScope } from '../features/AgentTaskItem';
-import type { TaskCollection } from '../shared/taskCollection';
 import { CalendarEntryCard } from './CalendarEntryCard';
 import {
   buildMonthGrid,
-  collectCompletedEntries,
   collectScheduledEntries,
   dayKey,
   formatViewerTimezone,
   groupEntriesByDay,
   resolveWeekStart,
   type TaskCalendarEntry,
+  weeklySchedulePatternFor,
 } from './calendarModel';
 import { useTaskCalendarTasks } from './useTaskCalendarTasks';
 
@@ -48,6 +47,12 @@ const styles = stylex.create({
     minHeight: 120,
     minWidth: 0,
     padding: 6,
+  },
+  dayHead: {
+    alignItems: 'center',
+    display: 'flex',
+    justifyContent: 'space-between',
+    minHeight: 22,
   },
   dayNumber: {
     alignItems: 'center',
@@ -111,14 +116,38 @@ interface DayCellProps {
   entries: TaskCalendarEntry[];
   inMonth: boolean;
   isToday: boolean;
+  /** Set on today and later days: creates a task scheduled on this weekday. */
+  onCreate?: (schedulePattern: string) => void;
   routeScope: TaskItemRouteScope;
 }
 
-const DayCell = memo<DayCellProps>(({ day, entries, inMonth, isToday, routeScope }) => {
+interface DayEntriesListProps {
+  entries: TaskCalendarEntry[];
+  renderCard: (entry: TaskCalendarEntry) => ReactNode;
+  title: string;
+}
+
+/** Every entry of one day, as the "+N" popover lists them. */
+const DayEntriesList = ({ entries, renderCard, title }: DayEntriesListProps) => {
+  const { t } = useTranslation('chat');
+  return (
+    <Flexbox gap={4} style={{ maxHeight: 360, overflowY: 'auto' }} width={240}>
+      <Text fontSize={12} type={'secondary'} weight={500}>
+        {title}
+      </Text>
+      {entries.slice(0, POPOVER_MAX_ENTRIES).map(renderCard)}
+      {entries.length > POPOVER_MAX_ENTRIES && (
+        <Text fontSize={12} type={'secondary'}>
+          {t('taskList.calendar.more', { count: entries.length - POPOVER_MAX_ENTRIES })}
+        </Text>
+      )}
+    </Flexbox>
+  );
+};
+
+const DayCell = memo<DayCellProps>(({ day, entries, inMonth, isToday, onCreate, routeScope }) => {
   const { t, i18n } = useTranslation('chat');
   const locale = normalizeDayjsLocale(i18n.language);
-  // The folded cards are only built while the popover is open.
-  const [moreOpen, setMoreOpen] = useState(false);
   const visible = entries.slice(0, VISIBLE_ENTRIES_PER_DAY);
   const hidden = entries.length - visible.length;
   const renderCard = (entry: TaskCalendarEntry) => (
@@ -135,32 +164,33 @@ const DayCell = memo<DayCellProps>(({ day, entries, inMonth, isToday, routeScope
       {...stylex.props(styles.cell, !inMonth && styles.outside, isToday && styles.today)}
       data-day={dayKey(day)}
     >
-      <span {...stylex.props(styles.dayNumber, isToday && styles.todayNumber)}>{day.date()}</span>
+      <div {...stylex.props(styles.dayHead)}>
+        <span {...stylex.props(styles.dayNumber, isToday && styles.todayNumber)}>{day.date()}</span>
+        {onCreate && (
+          <ActionIcon
+            aria-label={t('taskList.calendar.createOnDay')}
+            icon={Plus}
+            size={'small'}
+            title={t('taskList.calendar.createOnDay')}
+            onClick={() => onCreate(weeklySchedulePatternFor(day))}
+          />
+        )}
+      </div>
       {visible.map(renderCard)}
       {hidden > 0 && (
         <Popover
           arrow={false}
-          open={moreOpen}
           placement={'bottom'}
           trigger={['click']}
           content={
-            moreOpen ? (
-              <Flexbox gap={4} style={{ maxHeight: 360, overflowY: 'auto' }} width={240}>
-                <Text fontSize={12} type={'secondary'} weight={500}>
-                  {day.locale(locale).format(t('taskList.calendar.dayFormat'))}
-                </Text>
-                {entries.slice(0, POPOVER_MAX_ENTRIES).map(renderCard)}
-                {entries.length > POPOVER_MAX_ENTRIES && (
-                  <Text fontSize={12} type={'secondary'}>
-                    {t('taskList.calendar.more', {
-                      count: entries.length - POPOVER_MAX_ENTRIES,
-                    })}
-                  </Text>
-                )}
-              </Flexbox>
-            ) : null
+            // One element per closed popover: the cards are built only when
+            // the popover mounts its content.
+            <DayEntriesList
+              entries={entries}
+              renderCard={renderCard}
+              title={day.locale(locale).format(t('taskList.calendar.dayFormat'))}
+            />
           }
-          onOpenChange={setMoreOpen}
         >
           <button type={'button'} {...stylex.props(styles.more)}>
             {t('taskList.calendar.more', { count: hidden })}
@@ -184,33 +214,21 @@ export interface TaskCalendarProps {
   agentId?: string;
   /** Offers creating the first automated task from the empty scheduled calendar. */
   canCreate?: boolean;
-  collection: TaskCollection;
   filter?: TaskListFilter;
-  includeArchived?: boolean;
-  myTaskScope?: 'assigned' | 'created';
-  onCreateScheduled?: () => void;
+  /** Opens the scheduled-task form, its schedule optionally prefilled from a day. */
+  onCreateScheduled?: (schedulePattern?: string) => void;
   projectId?: string;
   routeScope: TaskItemRouteScope;
 }
 
 /**
- * The Tasks page's month calendar. On the scheduled collection it shows each
- * recurring task's past runs (with their result and note) and its planned
- * ones; elsewhere it shows completed tasks on the day they were completed.
- * Days follow the viewer's local timezone, which the header names.
+ * The scheduled tasks' month calendar: each recurring task's past runs (with
+ * their result and note) and its planned ones. Only recurring tasks have a
+ * time, so ordinary tasks have no calendar. Days follow the viewer's local
+ * timezone, which the header names.
  */
 const TaskCalendar = memo<TaskCalendarProps>(
-  ({
-    agentId,
-    canCreate,
-    collection,
-    filter,
-    includeArchived,
-    myTaskScope,
-    onCreateScheduled,
-    projectId,
-    routeScope,
-  }) => {
+  ({ agentId, canCreate, filter, onCreateScheduled, projectId, routeScope }) => {
     const { t, i18n } = useTranslation('chat');
     const locale = normalizeDayjsLocale(i18n.language);
     // "Now" for today's highlight, the timezone label and where planned runs
@@ -224,14 +242,10 @@ const TaskCalendar = memo<TaskCalendarProps>(
     const weekStartsOn = resolveWeekStart(i18n.language);
     const grid = useMemo(() => buildMonthGrid(month, weekStartsOn), [month, weekStartsOn]);
     const range = useMemo(() => ({ from: grid.from, to: grid.to }), [grid]);
-    const isScheduled = collection === 'scheduled';
 
     const { data, error, isLoading, mutate } = useTaskCalendarTasks({
       agentId,
-      collection,
       filter,
-      includeArchived,
-      myTaskScope,
       projectId,
       range,
     });
@@ -239,15 +253,13 @@ const TaskCalendar = memo<TaskCalendarProps>(
     const { entriesByDay, planTruncated } = useMemo(() => {
       if (!data)
         return { entriesByDay: new Map<string, TaskCalendarEntry[]>(), planTruncated: false };
-      const { entries, truncated } = isScheduled
-        ? collectScheduledEntries(data.tasks, range, now)
-        : { entries: collectCompletedEntries(data.tasks, range), truncated: false };
+      const { entries, truncated } = collectScheduledEntries(data.tasks, range, now);
       return { entriesByDay: groupEntriesByDay(entries), planTruncated: truncated };
-    }, [data, isScheduled, now, range]);
+    }, [data, now, range]);
 
     const todayKey = dayKey(now);
     const weekdays = grid.weeks[0].map((day) => day.locale(locale).format('ddd'));
-    const isEmptySchedule = isScheduled && !filter && data?.tasks.length === 0;
+    const isEmptySchedule = !filter && data?.tasks.length === 0;
 
     return (
       <Flexbox gap={12}>
@@ -276,14 +288,6 @@ const TaskCalendar = memo<TaskCalendarProps>(
             {t('taskList.calendar.timezone', { timezone: formatViewerTimezone(range) })}
           </Text>
         </Flexbox>
-        {!isScheduled && (
-          <Flexbox horizontal align={'center'} gap={6}>
-            <Info color={cssVar.colorTextTertiary} size={12} />
-            <Text fontSize={12} type={'secondary'}>
-              {t('taskList.calendar.completedHint')}
-            </Text>
-          </Flexbox>
-        )}
         {(data?.truncated || planTruncated) && (
           <Flexbox horizontal align={'center'} gap={6}>
             <Info color={cssVar.colorWarning} size={12} />
@@ -307,7 +311,7 @@ const TaskCalendar = memo<TaskCalendarProps>(
                 title={t('taskList.calendar.empty.title')}
                 action={
                   canCreate && onCreateScheduled ? (
-                    <Button icon={Plus} type={'primary'} onClick={onCreateScheduled}>
+                    <Button icon={Plus} type={'primary'} onClick={() => onCreateScheduled()}>
                       {t('taskList.calendar.empty.create')}
                     </Button>
                   ) : undefined
@@ -333,6 +337,11 @@ const TaskCalendar = memo<TaskCalendarProps>(
                   isToday={key === todayKey}
                   key={key}
                   routeScope={routeScope}
+                  onCreate={
+                    canCreate && onCreateScheduled && key >= todayKey
+                      ? onCreateScheduled
+                      : undefined
+                  }
                 />
               );
             })}

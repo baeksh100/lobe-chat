@@ -36,8 +36,6 @@ class TaskService {
     after?: { at: Date | string; seq: number };
     assigneeAgentId?: string;
     automated?: boolean;
-    /** Only tasks completed in `[from, to)` (the Tasks calendar). */
-    completedBetween?: { from: Date; to: Date };
     /** Keep completed / canceled tasks only when closed within this window. */
     completedWithin?: TaskCompletedWindow;
     /** The Tasks page filter, applied server-side before paging. */

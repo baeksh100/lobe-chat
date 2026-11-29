@@ -11,7 +11,6 @@ import {
   clampCollectionPage,
   collectionGroupsByProject,
   getMyTaskViewOptions,
-  getOfferedTaskViewModes,
   getScheduledTaskViewOptions,
   getTaskCreateActionBehavior,
   getTaskPageHeaderVisibility,
@@ -203,32 +202,24 @@ describe('AgentTasksPage', () => {
       expect(resolveTaskCollectionView('tasks', 'list')).toBe('list');
     });
 
-    it('keeps the scheduled roll-up a list when a board is stored — it offers none', () => {
-      expect(resolveTaskCollectionView('scheduled', 'kanban')).toBe('list');
-      expect(resolveTaskCollectionView('scheduled', 'list')).toBe('list');
+    it('keeps the scheduled tab off the board, which it does not offer', () => {
+      expect(resolveTaskCollectionView('scheduled', 'kanban', 'list')).toBe('list');
+      expect(resolveTaskCollectionView('scheduled', 'list', 'list')).toBe('list');
     });
 
-    it('falls back to the list where the calendar is not offered (a narrow screen)', () => {
-      expect(resolveTaskCollectionView('tasks', 'calendar', false)).toBe('list');
-      expect(resolveTaskCollectionView('scheduled', 'calendar', false)).toBe('list');
+    it('opens the scheduled tab on its calendar unless the table was picked', () => {
+      expect(resolveTaskCollectionView('scheduled', 'list')).toBe('calendar');
+      expect(resolveTaskCollectionView('scheduled', 'kanban', 'calendar')).toBe('calendar');
+      expect(resolveTaskCollectionView('scheduled', 'list', 'list')).toBe('list');
     });
 
-    it('renders the calendar in every collection, the scheduled one included', () => {
-      expect(resolveTaskCollectionView('tasks', 'calendar')).toBe('calendar');
-      expect(resolveTaskCollectionView('mine', 'calendar')).toBe('calendar');
-      expect(resolveTaskCollectionView('scheduled', 'calendar')).toBe('calendar');
-    });
-  });
-
-  describe('getOfferedTaskViewModes', () => {
-    it('offers the calendar beside the list (and the board outside the scheduled tab)', () => {
-      expect(getOfferedTaskViewModes('tasks', false)).toEqual(['list', 'kanban', 'calendar']);
-      expect(getOfferedTaskViewModes('scheduled', false)).toEqual(['list', 'calendar']);
+    it('keeps the ordinary tabs on list / board: only recurring tasks have a time', () => {
+      expect(resolveTaskCollectionView('tasks', 'list', 'calendar')).toBe('list');
+      expect(resolveTaskCollectionView('mine', 'kanban', 'calendar')).toBe('board');
     });
 
-    it('offers no calendar on a narrow screen', () => {
-      expect(getOfferedTaskViewModes('tasks', true)).toEqual(['list', 'kanban']);
-      expect(getOfferedTaskViewModes('scheduled', true)).toEqual(['list']);
+    it('falls back to the table on a narrow screen', () => {
+      expect(resolveTaskCollectionView('scheduled', 'list', 'calendar', false)).toBe('list');
     });
   });
 

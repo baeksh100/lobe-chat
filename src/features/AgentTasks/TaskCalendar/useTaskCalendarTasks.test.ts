@@ -11,13 +11,8 @@ const range = { from: new Date('2026-10-26T00:00:00Z'), to: new Date('2026-12-07
 const filter = { assignee: { operator: 'is' as const, values: ['agt_1'] } };
 
 describe('buildTaskCalendarParams', () => {
-  it('asks the scheduled collection for its recurring tasks with the runs in the grid', () => {
-    expect(
-      buildTaskCalendarParams(
-        { agentId: 'agt_1', collection: 'scheduled', filter, range },
-        'private',
-      ),
-    ).toEqual({
+  it('asks for the recurring tasks with the runs they started in the grid', () => {
+    expect(buildTaskCalendarParams({ agentId: 'agt_1', filter, range })).toEqual({
       assigneeAgentId: 'agt_1',
       automated: true,
       filter,
@@ -29,25 +24,10 @@ describe('buildTaskCalendarParams', () => {
     });
   });
 
-  it('asks the ordinary collection for its completed tasks, under the visibility chip', () => {
-    expect(buildTaskCalendarParams({ collection: 'tasks', filter, range }, 'public')).toMatchObject(
-      {
-        automated: false,
-        filter,
-        statuses: ['completed'],
-        visibility: 'public',
-      },
-    );
-    // A project's page lists every task of the project, like its list view.
+  it('scopes a project page by its project, not by an agent', () => {
     expect(
-      buildTaskCalendarParams({ collection: 'tasks', projectId: 'prj_1', range }, 'public'),
-    ).toMatchObject({ projectId: 'prj_1', visibility: undefined });
-  });
-
-  it('keeps the "My tasks" scope', () => {
-    expect(
-      buildTaskCalendarParams({ collection: 'mine', myTaskScope: 'created', range }, undefined),
-    ).toMatchObject({ scope: 'created', statuses: ['completed'] });
+      buildTaskCalendarParams({ agentId: 'agt_1', projectId: 'prj_1', range }),
+    ).not.toHaveProperty('assigneeAgentId');
   });
 });
 
@@ -58,7 +38,7 @@ describe('fetchTaskCalendar', () => {
       seq: start + index,
       createdAt: new Date(Date.UTC(2026, 10, 1) - (start + index) * 1000),
     }));
-  const params = buildTaskCalendarParams({ collection: 'scheduled', range }, undefined);
+  const params = buildTaskCalendarParams({ range });
 
   it('walks the keyset pages until a short page', async () => {
     const fetchPage = vi

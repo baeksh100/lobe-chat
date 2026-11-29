@@ -21,8 +21,7 @@ export const toCalendarRunOutcome = (status: string): CalendarRunOutcome => {
 
 export type TaskCalendarEntry =
   | { at: Date; kind: 'run'; outcome: CalendarRunOutcome; run: TaskCalendarRun; task: TaskListItem }
-  | { at: Date; kind: 'planned'; task: TaskListItem }
-  | { at: Date; kind: 'completed'; task: TaskListItem };
+  | { at: Date; kind: 'planned'; task: TaskListItem };
 
 export interface CalendarRange {
   /** Inclusive start of the grid's first day. */
@@ -86,6 +85,17 @@ export const resolveWeekStart = (locale: string): WeekStart => {
 };
 
 export const dayKey = (date: Date | Dayjs): string => dayjs(date).format('YYYY-MM-DD');
+
+/** The hour a schedule created from a calendar day starts at, as the form's own default. */
+const CALENDAR_CREATE_HOUR = 9;
+
+/**
+ * The schedule a task created from a calendar day starts with: every week on
+ * that day's weekday at 09:00, so the day picked is a day it runs. The form
+ * keeps it editable.
+ */
+export const weeklySchedulePatternFor = (day: Dayjs): string =>
+  `0 ${CALENDAR_CREATE_HOUR} * * ${day.day()}`;
 
 /**
  * Upper bound of planned occurrences expanded per task: an hourly schedule
@@ -189,21 +199,6 @@ export const collectScheduledEntries = (
   }
   return { entries, truncated };
 };
-
-/**
- * Ordinary tasks placed on the day they were completed. Tasks carry no due or
- * planned date, so a task that is not completed has no day and is left out.
- */
-export const collectCompletedEntries = (
-  tasks: readonly TaskListItem[],
-  range: CalendarRange,
-): TaskCalendarEntry[] =>
-  tasks.flatMap((task): TaskCalendarEntry[] => {
-    if (task.status !== 'completed') return [];
-    const at = toDate(task.completedAt);
-    if (!at || at < range.from || at >= range.to) return [];
-    return [{ at, kind: 'completed', task }];
-  });
 
 /** Entries by local day, each day in time order. */
 export const groupEntriesByDay = (

@@ -22,7 +22,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useFetchTaskLabels } from '@/hooks/useFetchTaskLabels';
 import { useGlobalStore } from '@/store/global';
-import type { TaskViewMode } from '@/store/global/initialState';
+import type { ScheduledTaskViewMode, TaskViewMode } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useTaskStore } from '@/store/task';
 import { taskLabelSelectors } from '@/store/task/selectors';
@@ -44,6 +44,8 @@ interface TasksHeaderProps {
   canGroupByProject?: boolean;
   /** Off where the collection's list has no display options (the scheduled table). */
   displayOptions?: boolean;
+  /** Stores a picked view; omitted, the ordinary list / board mode is written. */
+  onViewModeChange?: (mode: TaskPanelViewMode) => void;
   options: TaskListViewOptions;
   /**
    * Controls the active collection overrides (see
@@ -53,20 +55,27 @@ interface TasksHeaderProps {
   pinnedOptions?: readonly TaskListPinnedOption[];
   setOptions: (updater: (prev: TaskListViewOptions) => TaskListViewOptions) => void;
   /**
-   * The views this collection offers, in tab order. The scheduled collection
-   * has no board and its table no display options, so it offers list and
-   * calendar alone.
+   * The active view when the collection keeps its own (the Scheduled tab's
+   * calendar / table); omitted, the panel reads the ordinary list / board mode.
    */
-  viewModes?: readonly TaskViewMode[];
+  viewMode?: TaskPanelViewMode;
+  /**
+   * The views this collection offers, in tab order. The Scheduled tab has no
+   * board and its table no display options, so it offers table and calendar.
+   */
+  viewModes?: readonly TaskPanelViewMode[];
 }
 
-export const ALL_TASK_VIEW_MODES = ['list', 'kanban', 'calendar'] as const satisfies TaskViewMode[];
+/** Every view a Tasks collection can offer: list / board, or the scheduled calendar. */
+export type TaskPanelViewMode = ScheduledTaskViewMode | TaskViewMode;
+
+export const ALL_TASK_VIEW_MODES = ['list', 'kanban'] as const satisfies TaskViewMode[];
 
 /** The tab a collection shows as active: a mode it does not offer reads as its list. */
 export const resolveOfferedViewMode = (
-  viewMode: TaskViewMode,
-  viewModes: readonly TaskViewMode[],
-): TaskViewMode => (viewModes.includes(viewMode) ? viewMode : 'list');
+  viewMode: TaskPanelViewMode,
+  viewModes: readonly TaskPanelViewMode[],
+): TaskPanelViewMode => (viewModes.includes(viewMode) ? viewMode : 'list');
 
 const styles = createStaticStyles(({ css, cssVar }) => {
   return {
@@ -87,16 +96,16 @@ const TasksGroupConfig = memo<TasksHeaderProps>(
     options,
     pinnedOptions,
     setOptions,
+    viewMode: viewModeProp,
     viewModes = ALL_TASK_VIEW_MODES,
+    onViewModeChange,
   }) => {
     const [isViewConfigOpen, setIsViewConfigOpen] = useState(false);
     const isPinned = (option: TaskListPinnedOption) => !!pinnedOptions?.includes(option);
     const { t } = useTranslation('chat');
     const headerActionSmallSize = useHeaderActionSize(true);
-    const viewMode = resolveOfferedViewMode(
-      useGlobalStore(systemStatusSelectors.taskListViewMode),
-      viewModes,
-    );
+    const storedViewMode = useGlobalStore(systemStatusSelectors.taskListViewMode);
+    const viewMode = resolveOfferedViewMode(viewModeProp ?? storedViewMode, viewModes);
     const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
     const form = useForm();
     useFetchTaskLabels();
@@ -313,7 +322,10 @@ const TasksGroupConfig = memo<TasksHeaderProps>(
       },
       kanban: { icon: <Icon icon={LayoutGrid} />, key: 'kanban', label: t('taskList.view.board') },
       list: { icon: <Icon icon={LayoutList} />, key: 'list', label: t('taskList.view.list') },
-    } satisfies Record<TaskViewMode, { icon: ReactNode; key: TaskViewMode; label: string }>;
+    } satisfies Record<
+      TaskPanelViewMode,
+      { icon: ReactNode; key: TaskPanelViewMode; label: string }
+    >;
 
     const panelContent = (
       <Flexbox gap={12} width={280}>
@@ -324,9 +336,14 @@ const TasksGroupConfig = memo<TasksHeaderProps>(
             list: { display: 'flex', width: '100%' },
             tab: { flex: 1 },
           }}
-          onChange={(key) =>
-            updateSystemStatus({ taskListViewMode: key as TaskViewMode }, 'updateTaskListViewMode')
-          }
+          onChange={(key) => {
+            if (onViewModeChange) onViewModeChange(key as TaskPanelViewMode);
+            else
+              updateSystemStatus(
+                { taskListViewMode: key as TaskViewMode },
+                'updateTaskListViewMode',
+              );
+          }}
         />
         {/* The calendar places tasks by date alone; it has no display options. */}
         {displayOptions && viewMode !== 'calendar' && (

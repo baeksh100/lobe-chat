@@ -5,7 +5,6 @@ import type { TaskListItem } from '@/store/task/slices/list/initialState';
 
 import {
   buildMonthGrid,
-  collectCompletedEntries,
   collectScheduledEntries,
   dayKey,
   expandPlannedRuns,
@@ -15,6 +14,7 @@ import {
   MAX_PLANNED_TOTAL,
   resolveWeekStart,
   toCalendarRunOutcome,
+  weeklySchedulePatternFor,
 } from './calendarModel';
 
 const task = (fields: Partial<TaskListItem>): TaskListItem =>
@@ -236,23 +236,6 @@ describe('collectScheduledEntries', () => {
   });
 });
 
-describe('collectCompletedEntries', () => {
-  it('places completed tasks on their completion day and leaves undated tasks out', () => {
-    const entries = collectCompletedEntries(
-      [
-        task({ completedAt: new Date('2026-11-05T10:00:00Z'), id: 'done', status: 'completed' }),
-        task({ id: 'open', status: 'backlog' }),
-        task({ completedAt: new Date('2026-10-05T10:00:00Z'), id: 'old', status: 'completed' }),
-        // Reopened after completing: the stale stamp is not its day any more.
-        task({ completedAt: new Date('2026-11-06T10:00:00Z'), id: 'reopened', status: 'running' }),
-      ],
-      NOVEMBER_UTC,
-    );
-
-    expect(entries.map((entry) => entry.task.id)).toEqual(['done']);
-  });
-});
-
 describe('groupEntriesByDay', () => {
   it('groups by local day in time order', () => {
     const a = dayjs('2026-11-02T15:00');
@@ -276,5 +259,13 @@ describe('formatViewerTimezone', () => {
     expect(label.startsWith(`${zone} (UTC`)).toBe(true);
     // The offset comes from the grid's own dates, not from today.
     expect(label).toContain(dayjs(NOVEMBER_UTC.from).format('Z'));
+  });
+});
+
+describe('weeklySchedulePatternFor', () => {
+  it('schedules a task created from a day on that weekday at 09:00', () => {
+    // 2026-12-02 is a Wednesday.
+    expect(weeklySchedulePatternFor(dayjs('2026-12-02'))).toBe('0 9 * * 3');
+    expect(weeklySchedulePatternFor(dayjs('2026-12-06'))).toBe('0 9 * * 0');
   });
 });
