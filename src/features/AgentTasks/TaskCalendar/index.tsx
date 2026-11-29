@@ -250,16 +250,16 @@ const TaskCalendar = memo<TaskCalendarProps>(
       range,
     });
 
+    // Normalized once: every read below goes through this list.
+    const tasks = useMemo(() => data?.tasks ?? [], [data]);
     const { entriesByDay, planTruncated } = useMemo(() => {
-      if (!data)
-        return { entriesByDay: new Map<string, TaskCalendarEntry[]>(), planTruncated: false };
-      const { entries, truncated } = collectScheduledEntries(data.tasks, range, now);
+      const { entries, truncated } = collectScheduledEntries(tasks, range, now);
       return { entriesByDay: groupEntriesByDay(entries), planTruncated: truncated };
-    }, [data, now, range]);
+    }, [now, range, tasks]);
 
     const todayKey = dayKey(now);
     const weekdays = grid.weeks[0].map((day) => day.locale(locale).format('ddd'));
-    const isEmptySchedule = !filter && data?.tasks.length === 0;
+    const isEmptySchedule = !filter && !!data && tasks.length === 0;
 
     return (
       <Flexbox gap={12}>
