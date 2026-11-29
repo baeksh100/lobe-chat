@@ -133,6 +133,13 @@ export interface PlannedRuns {
 
 const NO_PLANNED_RUNS: PlannedRuns = { runs: [], truncated: false };
 
+/**
+ * Largest remaining quota expanded slot by slot from now. A bigger one would
+ * not run out inside any grid the per-task cap can draw, so it is planned like
+ * an open-ended schedule.
+ */
+const MAX_QUOTA_EXPANSION = 5000;
+
 export const expandPlannedRuns = (
   task: TaskListItem,
   range: CalendarRange,
@@ -140,6 +147,9 @@ export const expandPlannedRuns = (
   /** Occurrences this task may still add; defaults to the per-task cap. */
   budget: number = MAX_PLANNED_PER_TASK,
 ): PlannedRuns => {
+  // A schedule's spent quota runs no further; `remainingScheduledRuns` is unset without one.
+  const quota = task.remainingScheduledRuns;
+  if (quota !== undefined && quota <= 0) return NO_PLANNED_RUNS;
   const cap = Math.min(budget, MAX_PLANNED_PER_TASK);
   const state = resolveScheduleState(task, now);
   if (HELD_HEALTH.has(state.health)) return NO_PLANNED_RUNS;
@@ -147,6 +157,24 @@ export const expandPlannedRuns = (
   if (start >= range.to.getTime()) return NO_PLANNED_RUNS;
   // The calendar-wide budget is spent: whatever this task would plan is cut.
   if (cap <= 0) return { runs: [], truncated: !!state.nextRunAt && state.nextRunAt < range.to };
+
+  if (
+    task.automationMode === 'schedule' &&
+    task.schedulePattern &&
+    quota !== undefined &&
+    quota <= MAX_QUOTA_EXPANSION
+  ) {
+    // A quota counts every slot from now, so the ones before the grid use it up
+    // too: take exactly the remaining runs from now and keep those in the grid.
+    // Running out is the schedule's real end, not a cut.
+    const result = validateCronPattern(task.schedulePattern, task.scheduleTimezone ?? null, {
+      count: quota,
+      from: now,
+    });
+    if (!result.valid) return NO_PLANNED_RUNS;
+    const inGrid = result.nextRuns.filter((at) => at >= range.from && at < range.to);
+    return { runs: inGrid.slice(0, cap), truncated: inGrid.length > cap };
+  }
 
   if (task.automationMode === 'schedule' && task.schedulePattern) {
     const result = validateCronPattern(task.schedulePattern, task.scheduleTimezone ?? null, {

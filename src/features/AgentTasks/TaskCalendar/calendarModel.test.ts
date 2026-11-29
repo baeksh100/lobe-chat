@@ -269,3 +269,33 @@ describe('weeklySchedulePatternFor', () => {
     expect(weeklySchedulePatternFor(dayjs('2026-12-06'))).toBe('0 9 * * 0');
   });
 });
+
+describe('expandPlannedRuns with an execution quota', () => {
+  const daily = task({
+    automationMode: 'schedule',
+    schedulePattern: '0 9 * * *',
+    scheduleTimezone: 'UTC',
+  });
+
+  it('plans only the runs the quota still allows, counting from now', () => {
+    const now = new Date('2026-11-27T12:00:00Z');
+    const planned = expandPlannedRuns({ ...daily, remainingScheduledRuns: 2 }, NOVEMBER_UTC, now);
+    expect(planned.runs.map((at) => at.toISOString())).toEqual([
+      '2026-11-28T09:00:00.000Z',
+      '2026-11-29T09:00:00.000Z',
+    ]);
+    // Running out is the schedule's end, not a cut.
+    expect(planned.truncated).toBe(false);
+  });
+
+  it('spends the quota on slots before a future grid', () => {
+    const now = new Date('2026-10-30T12:00:00Z');
+    // Oct 31 takes the one remaining run, so November plans nothing.
+    expect(
+      expandPlannedRuns({ ...daily, remainingScheduledRuns: 1 }, NOVEMBER_UTC, now).runs,
+    ).toEqual([]);
+    expect(
+      expandPlannedRuns({ ...daily, remainingScheduledRuns: 0 }, NOVEMBER_UTC, now).runs,
+    ).toEqual([]);
+  });
+});

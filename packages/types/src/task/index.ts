@@ -453,6 +453,12 @@ export type TaskListItem = TaskItem & {
    * list was asked for `runsBetween`.
    */
   rangeRuns?: TaskCalendarRun[];
+  /**
+   * Scheduled runs a schedule's `maxExecutions` quota still allows, counted
+   * like the dispatcher counts them. Only set with `runsBetween`, and only on
+   * schedules that carry a quota.
+   */
+  remainingScheduledRuns?: number;
   /** Latest runs, newest first. Only set when the list was asked for `recentRuns`. */
   recentRuns?: TaskRecentRun[];
 };

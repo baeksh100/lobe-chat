@@ -108,6 +108,36 @@ describe('Task Router list runsBetween', () => {
     expect(list.success).toBe(true);
   });
 
+  it('tells the calendar how many runs a schedule quota still allows', async () => {
+    const capped = (
+      await caller.create({
+        automationMode: 'schedule',
+        config: { schedule: { maxExecutions: 3 } },
+        instruction: 'Three runs only',
+        schedulePattern: '0 9 * * *',
+        scheduleTimezone: 'UTC',
+      })
+    ).data;
+    const found = await caller.find({ id: capped.id });
+    const startedAt = (found.data.context as { scheduler?: { scheduleStartedAt?: string } })
+      ?.scheduler?.scheduleStartedAt;
+    expect(startedAt).toBeTruthy();
+    const topicModel = new TaskTopicModel(serverDB, userId);
+    await topicModel.add(capped.id, await createTestTopic(serverDB, userId), {
+      seq: 1,
+      trigger: 'schedule',
+    });
+    // A manual run does not spend the quota.
+    await topicModel.add(capped.id, await createTestTopic(serverDB, userId), {
+      seq: 2,
+      trigger: 'manual',
+    });
+
+    const list = await caller.list({ automated: true, runsBetween: NOVEMBER });
+
+    expect(list.data.find((task) => task.id === capped.id)?.remainingScheduledRuns).toBe(2);
+  });
+
   it('rejects a backward window and one longer than a month grid', async () => {
     await expect(
       caller.list({ runsBetween: { from: NOVEMBER.to, to: NOVEMBER.from } }),
