@@ -5,6 +5,9 @@ import { taskService } from '@/services/task';
 
 import type { CalendarRange } from './calendarModel';
 
+/** How often a calendar in view refetches its month: runs start and finish meanwhile. */
+export const TASK_CALENDAR_REFRESH_MS = 60_000;
+
 /** One request's page: the server's page cap. */
 export const TASK_CALENDAR_PAGE_SIZE = 500;
 
@@ -88,9 +91,12 @@ export const fetchTaskCalendar = async (
 export const useTaskCalendarTasks = (options: TaskCalendarQueryOptions) => {
   const params = buildTaskCalendarParams(options);
 
-  // Runs start and finish in the background, so the month refreshes whenever
-  // the viewer comes back to it (the client SWR default).
-  return useClientDataSWR(['task-calendar', JSON.stringify(params)], () =>
-    fetchTaskCalendar(params),
+  // Runs start and finish in the background: the month refreshes when the
+  // viewer comes back to it (the client SWR default) and each minute while it
+  // stays in view, in step with the calendar's clock. A hidden tab is not polled.
+  return useClientDataSWR(
+    ['task-calendar', JSON.stringify(params)],
+    () => fetchTaskCalendar(params),
+    { refreshInterval: TASK_CALENDAR_REFRESH_MS },
   );
 };
