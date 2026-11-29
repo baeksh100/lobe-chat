@@ -7,13 +7,20 @@ import {
   isRemoteHeterogeneousType,
   isServerDefaultHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
-import type { HeterogeneousApiConfig, HeterogeneousAuthMode } from '@lobechat/types';
+import {
+  accountPoolProviderOf,
+  type HeterogeneousApiConfig,
+  type HeterogeneousAuthMode,
+} from '@lobechat/types';
 import { Alert, Flexbox, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { MonitorSmartphone } from 'lucide-react';
+import { LayersIcon, MonitorSmartphone } from 'lucide-react';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentSubscriptionAccounts, {
+  ManagePoolsButton,
+} from '@/features/AgentAccountPool/AgentSubscriptionAccounts';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
 import { HeteroExecutionTargetSelect } from '@/features/HeterogeneousAgent/ExecutionEnvironment/HeteroExecutionTargetSelect';
@@ -256,6 +263,17 @@ const EnvironmentEditor = memo(() => {
                 target={executionTarget.target}
               />
             </WorkspaceAgentPolicyCard>
+            {/* Agents of a type a pool can run: which pool, and the accounts behind it. */}
+            {accountPoolProviderOf(heterogeneousProvider.type) && (
+              <WorkspaceAgentPolicyCard
+                fullWidth
+                action={<ManagePoolsButton />}
+                icon={LayersIcon}
+                title={t('settingAgent.subscriptionAccounts.title')}
+              >
+                <AgentSubscriptionAccounts agentId={agentId} />
+              </WorkspaceAgentPolicyCard>
+            )}
             {renderHeterogeneousPanel()}
           </>
         ) : (
