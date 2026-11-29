@@ -11,9 +11,15 @@ const scheduled = (id: string, maxExecutions: number | null, startedAt?: string)
 
 describe('resolveRemainingScheduledRuns', () => {
   it('counts schedule-triggered runs since the window opened, like the dispatcher', async () => {
-    const countByTask = vi.fn(async () => 3);
+    const countScheduleRunsSince = vi.fn(
+      async () =>
+        new Map([
+          ['capped', 3],
+          ['spent', 3],
+        ]),
+    );
 
-    const remaining = await resolveRemainingScheduledRuns({ countByTask }, [
+    const remaining = await resolveRemainingScheduledRuns({ countScheduleRunsSince }, [
       scheduled('capped', 5, '2026-11-01T00:00:00Z'),
       scheduled('spent', 2, '2026-11-01T00:00:00Z'),
       scheduled('open-ended', null, '2026-11-01T00:00:00Z'),
@@ -28,10 +34,11 @@ describe('resolveRemainingScheduledRuns', () => {
         ['spent', 0],
       ]),
     );
-    expect(countByTask).toHaveBeenCalledWith('capped', {
-      since: new Date('2026-11-01T00:00:00Z'),
-      triggers: ['schedule'],
-    });
-    expect(countByTask).toHaveBeenCalledTimes(2);
+    // One grouped read for the page, holding only the quota-limited schedules.
+    expect(countScheduleRunsSince).toHaveBeenCalledTimes(1);
+    expect(countScheduleRunsSince).toHaveBeenCalledWith([
+      { since: new Date('2026-11-01T00:00:00Z'), taskId: 'capped' },
+      { since: new Date('2026-11-01T00:00:00Z'), taskId: 'spent' },
+    ]);
   });
 });

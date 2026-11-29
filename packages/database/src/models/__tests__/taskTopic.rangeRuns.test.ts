@@ -137,3 +137,52 @@ describe('resolveRunNote', () => {
     expect(resolveRunNote({})).toBeNull();
   });
 });
+
+describe('TaskTopicModel.countScheduleRunsSince', () => {
+  it("counts each task's schedule runs since its own start, in one grouped read", async () => {
+    const topicModel = new TaskTopicModel(serverDB, userId);
+    const taskModel = new TaskModel(serverDB, userId);
+    const a = await taskModel.create({ instruction: 'A' });
+    const b = await taskModel.create({ instruction: 'B' });
+    const theirs = await new TaskModel(serverDB, otherUserId).create({ instruction: 'Theirs' });
+
+    const seed = async (
+      taskId: string,
+      topicId: string,
+      at: string,
+      trigger: 'manual' | 'schedule',
+      model = topicModel,
+      uid = userId,
+    ) => {
+      await model.add(taskId, await createTopic(topicId, uid), {
+        seq: Number(at.slice(8, 10)),
+        trigger,
+      });
+      await startedAt(topicId, at);
+    };
+    await seed(a.id, 'tpc_a_before', '2026-11-01T08:00:00Z', 'schedule');
+    await seed(a.id, 'tpc_a_1', '2026-11-03T08:00:00Z', 'schedule');
+    await seed(a.id, 'tpc_a_2', '2026-11-04T08:00:00Z', 'schedule');
+    await seed(a.id, 'tpc_a_manual', '2026-11-05T08:00:00Z', 'manual');
+    await seed(b.id, 'tpc_b_1', '2026-11-06T08:00:00Z', 'schedule');
+    await seed(
+      theirs.id,
+      'tpc_theirs',
+      '2026-11-06T08:00:00Z',
+      'schedule',
+      new TaskTopicModel(serverDB, otherUserId),
+      otherUserId,
+    );
+
+    const counts = await topicModel.countScheduleRunsSince([
+      { since: new Date('2026-11-02T00:00:00Z'), taskId: a.id },
+      // Its only run started before this task's window.
+      { since: new Date('2026-11-07T00:00:00Z'), taskId: b.id },
+      { since: new Date('2026-11-01T00:00:00Z'), taskId: theirs.id },
+    ]);
+
+    // Manual runs and runs before the window do not count; others' tasks are unreadable.
+    expect(counts).toEqual(new Map([[a.id, 2]]));
+    expect((await topicModel.countScheduleRunsSince([])).size).toBe(0);
+  });
+});

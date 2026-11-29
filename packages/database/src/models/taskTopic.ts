@@ -9,7 +9,7 @@ import type {
   TaskRecentRun,
   TaskTopicHandoff,
 } from '@lobechat/types';
-import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { agentOperations } from '../schemas/agentOperations';
@@ -523,6 +523,34 @@ export class TaskTopicModel {
       .from(taskTopics)
       .where(and(...conditions));
     return countOf(rows, 'the task topic count');
+  }
+
+  /**
+   * `schedule`-triggered runs of each task since its own start time, in one
+   * grouped query: the `maxExecutions` count of a whole page of schedules.
+   * Tasks without such runs are left out of the map.
+   */
+  async countScheduleRunsSince(
+    windows: ReadonlyArray<{ since: Date; taskId: string }>,
+  ): Promise<Map<string, number>> {
+    if (windows.length === 0) return new Map();
+
+    const rows = await this.db
+      .select({ count: count(), taskId: taskTopics.taskId })
+      .from(taskTopics)
+      .where(
+        and(
+          eq(taskTopics.trigger, 'schedule'),
+          or(
+            ...windows.map(({ since, taskId }) =>
+              and(eq(taskTopics.taskId, taskId), gte(taskTopics.createdAt, since)),
+            ),
+          ),
+          this.ownership(),
+        ),
+      )
+      .groupBy(taskTopics.taskId);
+    return new Map(rows.map(({ count: runs, taskId }) => [taskId, Number(runs)]));
   }
 
   async findByTaskId(taskId: string): Promise<TaskTopicItem[]> {

@@ -12,6 +12,7 @@ import {
   groupEntriesByDay,
   MAX_PLANNED_PER_TASK,
   MAX_PLANNED_TOTAL,
+  MAX_QUOTA_EXPANSION,
   resolveWeekStart,
   toCalendarRunOutcome,
   weeklySchedulePatternFor,
@@ -297,5 +298,20 @@ describe('expandPlannedRuns with an execution quota', () => {
     expect(
       expandPlannedRuns({ ...daily, remainingScheduledRuns: 0 }, NOVEMBER_UTC, now).runs,
     ).toEqual([]);
+  });
+});
+
+describe('expandPlannedRuns with a quota too large to walk', () => {
+  it('says the month is partial when the walk stops before the grid ends', () => {
+    const minutely = task({ automationMode: 'schedule', schedulePattern: '* * * * *' });
+    const now = new Date('2026-10-01T00:00:00Z');
+    const planned = expandPlannedRuns(
+      { ...minutely, remainingScheduledRuns: MAX_QUOTA_EXPANSION + 1000 },
+      NOVEMBER_UTC,
+      now,
+    );
+    // ~3.5 days of minutely slots are walked from Oct 1; none reach November.
+    expect(planned.runs).toEqual([]);
+    expect(planned.truncated).toBe(true);
   });
 });

@@ -134,11 +134,10 @@ export interface PlannedRuns {
 const NO_PLANNED_RUNS: PlannedRuns = { runs: [], truncated: false };
 
 /**
- * Largest remaining quota expanded slot by slot from now. A bigger one would
- * not run out inside any grid the per-task cap can draw, so it is planned like
- * an open-ended schedule.
+ * Most slots walked from now to see where a quota runs out. Past it, the
+ * calendar reports the month as partial rather than guess.
  */
-const MAX_QUOTA_EXPANSION = 5000;
+export const MAX_QUOTA_EXPANSION = 5000;
 
 export const expandPlannedRuns = (
   task: TaskListItem,
@@ -158,22 +157,22 @@ export const expandPlannedRuns = (
   // The calendar-wide budget is spent: whatever this task would plan is cut.
   if (cap <= 0) return { runs: [], truncated: !!state.nextRunAt && state.nextRunAt < range.to };
 
-  if (
-    task.automationMode === 'schedule' &&
-    task.schedulePattern &&
-    quota !== undefined &&
-    quota <= MAX_QUOTA_EXPANSION
-  ) {
+  if (task.automationMode === 'schedule' && task.schedulePattern && quota !== undefined) {
     // A quota counts every slot from now, so the ones before the grid use it up
-    // too: take exactly the remaining runs from now and keep those in the grid.
-    // Running out is the schedule's real end, not a cut.
+    // too: walk the remaining runs from now and keep those in the grid. Running
+    // out is the schedule's real end, not a cut. A quota too large to walk is
+    // walked as far as the bound allows; if that stops short of the grid's end,
+    // where it runs out is unknown, and the calendar says it is partial.
+    const walked = Math.min(quota, MAX_QUOTA_EXPANSION);
     const result = validateCronPattern(task.schedulePattern, task.scheduleTimezone ?? null, {
-      count: quota,
+      count: walked,
       from: now,
     });
     if (!result.valid) return NO_PLANNED_RUNS;
     const inGrid = result.nextRuns.filter((at) => at >= range.from && at < range.to);
-    return { runs: inGrid.slice(0, cap), truncated: inGrid.length > cap };
+    const last = result.nextRuns.at(-1);
+    const walkStoppedShort = walked < quota && !!last && last < range.to;
+    return { runs: inGrid.slice(0, cap), truncated: inGrid.length > cap || walkStoppedShort };
   }
 
   if (task.automationMode === 'schedule' && task.schedulePattern) {
