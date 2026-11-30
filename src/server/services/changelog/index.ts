@@ -10,6 +10,7 @@ import { Locales } from '@/locales/resources';
 import { ChangelogIndexItem } from '@/types/changelog';
 
 const URL_TEMPLATE = 'https://raw.githubusercontent.com/{{user}}/{{repo}}/{{branch}}/{{path}}';
+const CHANGELOG_FETCH_TIMEOUT_MS = 5_000;
 const LAST_MODIFIED = new Date().toISOString();
 
 const docCdnPrefix = process.env.DOC_S3_PUBLIC_DOMAIN || '';
@@ -53,6 +54,7 @@ export class ChangelogService {
 
       const res = await fetch(url, {
         next: { revalidate: 3600, tags: [FetchCacheTag.Changelog] },
+        signal: AbortSignal.timeout(CHANGELOG_FETCH_TIMEOUT_MS),
       });
 
       if (res.ok) {
@@ -64,7 +66,7 @@ export class ChangelogService {
       return [];
     } catch (e) {
       const cause = (e as Error).cause as { code: string };
-      if (cause?.code.includes('ETIMEDOUT')) {
+      if ((e as Error).name === 'TimeoutError' || cause?.code?.includes('ETIMEDOUT')) {
         console.warn(
           '[ChangelogFetchTimeout] fail to fetch changelog lists due to network timeout. Please check your network connection.',
         );
@@ -91,6 +93,7 @@ export class ChangelogService {
 
       const response = await fetch(url, {
         next: { revalidate: 3600, tags: [FetchCacheTag.Changelog] },
+        signal: AbortSignal.timeout(CHANGELOG_FETCH_TIMEOUT_MS),
       });
 
       const text = await response.text();
@@ -202,7 +205,7 @@ export class ChangelogService {
     if (Object.keys(this.cdnUrls).length === 0) {
       try {
         const url = this.genUrl(this.config.cdnPath);
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: AbortSignal.timeout(CHANGELOG_FETCH_TIMEOUT_MS) });
         const data = await res.json();
         if (data) {
           this.cdnUrls = data;
