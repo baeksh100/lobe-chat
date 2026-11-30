@@ -1,4 +1,4 @@
 {
-  "buildCommand": "bun x tsx scripts/prebuild.mts && NODE_OPTIONS=--max-old-space-size=5120 bun x next build",
+  "buildCommand": "bun x tsx scripts/prebuild.mts && NODE_OPTIONS=--max-old-space-size=4096 bun x next build",
   "installCommand": "npx bun@1.2.23 install"
 }
