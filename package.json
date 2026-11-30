@@ -146,7 +146,7 @@
     "@azure-rest/ai-inference": "1.0.0-beta.5",
     "@azure/core-auth": "^1.10.1",
     "@better-auth/expo": "1.4.6",
-    "@better-auth/passkey": "^1.4.6",
+    "@better-auth/passkey": "1.4.6",
     "@cfworker/json-schema": "^4.1.1",
     "@clerk/localizations": "^3.32.1",
     "@clerk/nextjs": "^6.36.5",
