@@ -224,6 +224,12 @@ export {
 export { readClaudeCodeSessionCost } from './claudeCodeSessionCost';
 export { STOP_TASK_ANSWER_TIMEOUT_MS, stopClaudeCodeTask } from './claudeCodeStopTask';
 export {
+  CLAUDE_CODE_APPEND_SYSTEM_PROMPT_FILE_MIN_VERSION,
+  claudeCodeAppendsSystemPromptFile,
+  type ClaudeCodeSystemPrompt,
+  prepareClaudeCodeSystemPrompt,
+} from './claudeCodeSystemPrompt';
+export {
   ensureClaudeCodeResumeTranscript,
   type EnsureResumeTranscriptReason,
   type EnsureResumeTranscriptResult,

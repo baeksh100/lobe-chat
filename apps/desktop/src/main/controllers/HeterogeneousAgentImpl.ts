@@ -64,20 +64,20 @@ import {
 } from '@lobechat/heterogeneous-agents/rpc';
 import type {
   AgentStreamEvent,
+  ClaudeCodeSystemPrompt,
   CodexAppServerClient,
   UsageData,
 } from '@lobechat/heterogeneous-agents/spawn';
 import {
   AgentStreamPipeline,
   buildAgentInput,
-  ClaudeAgentSdkSession,
   createFileStoreImageUploader,
   detectDshCommand,
   DSH_COMMAND,
   ensureClaudeCodeResumeTranscript,
   findClaudeCodeTranscriptPath,
   getHeterogeneousAgentSpawnEnv,
-  prepareClaudeCodeLobeHubCli,
+  prepareClaudeCodeSystemPrompt,
   readClaudeCodeSessionCost,
   readCodexSessionModel,
   resolveCliSpawnPlan,
@@ -160,6 +160,7 @@ import {
 import { createLogger } from '@/utils/logger';
 
 import BrowserControlCtr from './BrowserControlCtr';
+import { type ClaudeCodeSdkHost, sendPromptWithClaudeCodeSdk } from './claudeCodeSdk';
 import { type CodexAppServerHost, dispatchCodexPrompt } from './codexAppServer';
 import { createLiveCliAdapter, endLiveCliRun, writeCliPrompt } from './heterogeneousAgentLiveInput';
 import {
@@ -470,7 +471,7 @@ export default class HeterogeneousAgentCtr {
     'claude-code': async (params, session) => {
       if (!(session.useClaudeCodeSdk || this.isClaudeCodeSdkLabEnabled)) return false;
       try {
-        await this.sendPromptWithClaudeSdk(params, session);
+        await sendPromptWithClaudeCodeSdk(this.claudeCodeSdkHost(), params, session);
         return true;
       } finally {
         // Also clean up failures before the SDK run starts.
@@ -1298,24 +1299,6 @@ export default class HeterogeneousAgentCtr {
     return !session.resumeSessionId || session.transcriptRebuiltForResume === true;
   }
 
-  /** The SDK's stream-json user message, and the arguments carrying the `lh` guide out of it. */
-  private async buildStreamJsonInput(params: SendPromptParams, session: AgentSession) {
-    const lobeHubCli = await prepareClaudeCodeLobeHubCli(
-      buildHeterogeneousPrompt({
-        imageList: params.imageList ?? [],
-        isNewSession: this.needsSessionIntroduction(session),
-        prompt: params.prompt,
-        systemContext: params.systemContext,
-      }),
-      session.args,
-      { resumed: Boolean(session.agentSessionId), version: session.cliVersion },
-    );
-    const plan = await buildAgentInput('claude-code', lobeHubCli.prompt, {
-      cacheDir: this.fileCacheDir,
-    });
-    return { args: lobeHubCli.args, stdin: plan.stdin };
-  }
-
   // ─── IPC methods ───
 
   /**
@@ -1583,8 +1566,16 @@ export default class HeterogeneousAgentCtr {
     let initialSessionCostUsd: number | undefined;
     let resolvedCliSpawnPlan;
     let spawnEnv: NodeJS.ProcessEnv;
+    let systemPrompt: ClaudeCodeSystemPrompt | undefined;
     try {
       const driver = getHeterogeneousAgentDriver(session.agentType);
+      // Its file has to outlive the plan: removed once the process is gone.
+      systemPrompt =
+        session.agentType === 'claude-code'
+          ? await prepareClaudeCodeSystemPrompt(params.systemPrompt, session.args, {
+              version: session.cliVersion,
+            })
+          : undefined;
       const promptInput = buildHeterogeneousPrompt({
         imageList: params.imageList,
         isNewSession: this.needsSessionIntroduction(session),
@@ -1592,7 +1583,7 @@ export default class HeterogeneousAgentCtr {
         systemContext: params.systemContext,
       });
       spawnPlan = await driver.buildSpawnPlan({
-        args: session.args,
+        args: [...session.args, ...(systemPrompt?.args ?? [])],
         cliVersion: session.cliVersion,
         helpers: {
           buildAgentInput: async (agentType, input) => {
@@ -1670,6 +1661,7 @@ export default class HeterogeneousAgentCtr {
           logger.warn('AskUserQuestion cleanup error during pre-spawn failure:', cleanupErr);
         });
       }
+      await systemPrompt?.cleanup();
       await session.hostedProviderBinding?.cleanup();
       throw err;
     }
@@ -1678,6 +1670,7 @@ export default class HeterogeneousAgentCtr {
       await intervention?.cleanup().catch((cleanupError) => {
         logger.warn('AskUserQuestion cleanup error after pre-launch cancellation:', cleanupError);
       });
+      await systemPrompt?.cleanup();
       await this.completeCancelledSessionBeforeLaunch(session);
       return;
     }
@@ -1747,6 +1740,10 @@ export default class HeterogeneousAgentCtr {
       });
       await session.hostedProviderBinding?.cleanup();
       throw error;
+    } finally {
+      // Settles once the process is gone (or never, when the app quits mid-run:
+      // the file then goes with the app's own exit).
+      await systemPrompt?.cleanup();
     }
   }
 
@@ -1844,137 +1841,13 @@ export default class HeterogeneousAgentCtr {
     }
   }
 
-  private async sendPromptWithClaudeSdk(
-    params: SendPromptParams,
-    session: AgentSession,
-  ): Promise<void> {
-    const cwd = session.cwd || electronApp.getPath('desktop');
-    const spawnEnv = this.buildSessionSpawnEnv(session);
-    const commandPath = session.resolvedCommandPath ?? this.resolveSessionCommand(session);
-    const input = await this.buildStreamJsonInput(params, session);
-    const traceSession = await this.createCliTraceSession({
-      cliArgs: ['sdk-stream', ...session.args],
-      cwd,
-      imageList: params.imageList ?? [],
-      session,
-      stdinPayload: input.stdin,
-    });
-
-    void this.writeCliTraceFile(traceSession, 'stdin.txt', input.stdin);
-
-    if (session.cancelledByUs) {
-      await this.completeCancelledSessionBeforeLaunch(session);
-      return;
-    }
-
-    // Same floor as the spawned-CLI path: taken before the transport (and the
-    // executable it launches) exists.
-    const startedAt = new Date().toISOString();
-    // Lab permission prompts raise cards on their own bridge (no MCP server).
-    const prompts =
-      params.permissionMode &&
-      this.setupAcpInterventionForOp(params.operationId, session.sessionId, 'claude-code');
-    const sdkSession = new ClaudeAgentSdkSession({
-      args: [...session.args, ...input.args],
-      askUserBridge: prompts ? prompts.bridge : undefined,
-      commandPath,
-      configDir: spawnEnv.CLAUDE_CONFIG_DIR ?? session.hostedProviderBinding?.profileDir,
-      cwd,
-      env: spawnEnv,
-      onEvents: async (events) => {
-        for (const event of events) {
-          this.broadcast('heteroAgentEvent', {
-            event,
-            sessionId: session.sessionId,
-          });
-        }
-      },
-      onProcessSpawn: ({ args, command, pid }) => {
-        // The SDK launches a real Claude executable, so this run has an orphan
-        // to reap after a hard crash exactly like a spawned CLI does. Patched
-        // rather than recorded up front: the ledger entry is written before
-        // `run()` even starts the transport.
-        this.getInflightRuns()?.patch(session.sessionId, {
-          ...describeHeteroCliProcess(command, args),
-          pid,
-        });
-      },
-      onRawMessage: (line) => this.appendCliTraceFile(traceSession, 'stdout.jsonl', line),
-      onRuntimeStatus: (status) => {
-        this.broadcast('heteroAgentRuntimeStatus', status);
-      },
-      onSessionId: (agentSessionId) => {
-        if (agentSessionId === session.agentSessionId) return;
-        session.agentSessionId = agentSessionId;
-        this.getInflightRuns()?.patch(session.sessionId, { agentSessionId });
-      },
-      onStderr: (data) => this.appendCliTraceFile(traceSession, 'stderr.log', data),
-      operationId: params.operationId,
-      permissionMode: params.permissionMode,
-      // Like the CLI, in every Follow-up mode: a steer is confirmed by its replay.
-      replayUserMessages: true,
-      resumeSessionId: session.agentSessionId,
-      sessionId: session.sessionId,
-      stdinPayload: input.stdin,
+  /** Controller-owned session services the Claude Code SDK transport runs on. */
+  private claudeCodeSdkHost(): ClaudeCodeSdkHost {
+    return {
+      ...this.codexAppServerHost(),
+      buildSessionSpawnEnv: (session) => this.buildSessionSpawnEnv(session),
       uploadImage: this.uploadResultImage,
-    });
-
-    session.sdkSession = sdkSession;
-    // The SDK is a Claude Code transport like any other, so a restart mid-run
-    // has to find this turn on the ledger. The CLI child it spawns is entered
-    // through `onProcessSpawn` once it exists.
-    this.recordInflightRun({
-      command: path.basename(commandPath),
-      configDir: spawnEnv.CLAUDE_CONFIG_DIR ?? session.hostedProviderBinding?.profileDir,
-      cwd,
-      params,
-      session,
-      startedAt,
-    });
-
-    logger.info('Starting Claude Code SDK session:', {
-      commandPath,
-      cwd,
-      sessionId: session.sessionId,
-    });
-
-    try {
-      await sdkSession.run();
-      session.sdkSession = undefined;
-      void this.writeCliTraceJson(traceSession, 'exit.json', {
-        finishedAt: new Date().toISOString(),
-        transport: 'claude-sdk',
-      });
-      await this.flushCliTrace(traceSession);
-      this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
-    } catch (error) {
-      session.sdkSession = undefined;
-      logger.error('Claude SDK session error:', error);
-      void this.writeCliTraceJson(traceSession, 'process-error.json', {
-        message: error instanceof Error ? error.message : String(error),
-        name: error instanceof Error ? error.name : 'Error',
-        transport: 'claude-sdk',
-      });
-      await this.flushCliTrace(traceSession);
-
-      if (session.cancelledByUs) {
-        this.broadcast('heteroAgentSessionComplete', { sessionId: session.sessionId });
-        return;
-      }
-
-      const sessionError = this.getSessionErrorPayload(error, session);
-      this.broadcast('heteroAgentSessionError', {
-        error: sessionError,
-        sessionId: session.sessionId,
-      });
-      throw new Error(typeof sessionError === 'string' ? sessionError : sessionError.message, {
-        cause: error,
-      });
-    } finally {
-      // Cancels a card still waiting: the run that asked is gone.
-      if (prompts) await prompts.cleanup();
-      await session.hostedProviderBinding?.cleanup();
-    }
+    };
   }
 
   /**
@@ -3362,6 +3235,8 @@ export default class HeterogeneousAgentCtr {
     resumeSessionId?: string;
     serverUrl: string;
     systemContext?: string;
+    /** See `AgentRunRequestMessage.systemPrompt`. */
+    systemPrompt?: string;
     topicId: string;
     /** Topic/run workspace — forwarded as `LOBEHUB_WORKSPACE_ID` for ingest. */
     workspaceId?: string;
@@ -3431,6 +3306,7 @@ export default class HeterogeneousAgentCtr {
       prompt,
       resumeFallbackSystemContext,
       systemContext,
+      systemPrompt: params.systemPrompt,
     });
     const cliScript = resolveCliScript();
     if (!existsSync(cliScript)) {

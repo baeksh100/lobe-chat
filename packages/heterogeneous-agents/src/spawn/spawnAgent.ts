@@ -37,6 +37,7 @@ import {
   resolveClaudeCodeLiveRuntimeEnd,
 } from './claudeCodeLiveInput';
 import { readClaudeCodeSessionCost } from './claudeCodeSessionCost';
+import { prepareClaudeCodeSystemPrompt } from './claudeCodeSystemPrompt';
 import { resolveCliSpawnPlan } from './cliSpawn';
 import { readCodexSessionModel, resolveCodexInitialModel } from './codexModel';
 import {
@@ -138,6 +139,14 @@ export interface SpawnAgentOptions {
    * Once the returned promise resolves it has no effect; use `kill` then.
    */
   signal?: AbortSignal;
+  /**
+   * (Claude Code only) Text appended to the agent's own system prompt on every
+   * launch, resumed ones included: the LobeHub agent's core instruction and the
+   * platform rules the dispatcher adds to it. Unlike the prompt's system
+   * context it never shows as words the user said. Ignored by a Claude Code
+   * too old to take it; see `prepareClaudeCodeSystemPrompt`.
+   */
+  systemPrompt?: string;
   /**
    * Runtime uploader for tool_result images (CC `Read` on an image file). The
    * adapter emits the raw base64 on `pluginState.images`; the pipeline calls
@@ -603,6 +612,13 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
           version: options.commandVersion,
         })
       : { args: [], prompt: options.prompt };
+  // Before the image downloads start, so a failed write leaves nothing running.
+  const systemPrompt =
+    options.agentType === 'claude-code'
+      ? await prepareClaudeCodeSystemPrompt(options.systemPrompt, options.extraArgs, {
+          version: options.commandVersion,
+        })
+      : undefined;
   const pendingInput = buildAgentInput(options.agentType, lobeHubCli.prompt, {
     ...options.inputOptions,
     signal: options.signal ?? options.inputOptions?.signal,
@@ -619,7 +635,10 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
       : await pendingInput;
   // Mark it handled now: it can settle before `spawnCliAgent` awaits it.
   void Promise.resolve(promptPlan.stdin).catch(() => {});
-  const inputPlan = { ...promptPlan, args: [...lobeHubCli.args, ...promptPlan.args] };
+  const inputPlan = {
+    ...promptPlan,
+    args: [...lobeHubCli.args, ...(systemPrompt?.args ?? []), ...promptPlan.args],
+  };
   const childEnv: NodeJS.ProcessEnv = getHeterogeneousAgentSpawnEnv(
     options.agentType,
     options.env,
@@ -629,14 +648,17 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
   // not from its own process env, so a user's `inherit = "core"` strips the
   // run context `lh` needs. Forward it as `shell_environment_policy.set.*`
   // overrides; the JWT travels as a 0600 file path, never in argv.
-  const codexJwtFile: CodexJwtFile | undefined =
-    options.agentType === 'codex' && childEnv.LOBEHUB_JWT
-      ? await createCodexJwtFile(childEnv.LOBEHUB_JWT)
-      : undefined;
+  let codexJwtFile: CodexJwtFile | undefined;
   try {
-    return await spawnCliAgent(options, command, cwd, inputPlan, childEnv, codexJwtFile);
+    codexJwtFile =
+      options.agentType === 'codex' && childEnv.LOBEHUB_JWT
+        ? await createCodexJwtFile(childEnv.LOBEHUB_JWT)
+        : undefined;
+    const handle = await spawnCliAgent(options, command, cwd, inputPlan, childEnv, codexJwtFile);
+    if (systemPrompt) void handle.exit.then(systemPrompt.cleanup, systemPrompt.cleanup);
+    return handle;
   } catch (error) {
-    await codexJwtFile?.cleanup();
+    await Promise.all([codexJwtFile?.cleanup(), systemPrompt?.cleanup()]);
     throw error;
   }
 };
