@@ -14,9 +14,11 @@ import { genServerLLMConfig } from './_deprecated';
 import { genServerAiProvidersConfig } from './genServerAiProviderConfig';
 import { parseAgentConfig } from './parseDefaultAgent';
 import { parseFilesConfig } from './parseFilesConfig';
+import { getProxyModelList } from './proxyModelList';
 
 export const getServerGlobalConfig = async () => {
   const { ACCESS_CODES, DEFAULT_AGENT_CONFIG } = getAppConfig();
+  const proxyModels = await getProxyModelList();
 
   const config: GlobalServerConfig = {
     aiProvider: await genServerAiProvidersConfig({
@@ -34,6 +36,9 @@ export const getServerGlobalConfig = async () => {
       },
       lmstudio: {
         fetchOnClient: isDesktop ? false : undefined,
+      },
+      openai: {
+        modelString: proxyModels?.modelString,
       },
       /* ↓ cloud slot ↓ */
 
@@ -57,7 +62,13 @@ export const getServerGlobalConfig = async () => {
       },
     }),
     defaultAgent: {
-      config: parseAgentConfig(DEFAULT_AGENT_CONFIG),
+      config: proxyModels
+        ? {
+            model: proxyModels.defaultModel,
+            provider: 'openai',
+            ...parseAgentConfig(DEFAULT_AGENT_CONFIG),
+          }
+        : parseAgentConfig(DEFAULT_AGENT_CONFIG),
     },
     enableUploadFileToServer: !!fileEnv.S3_SECRET_ACCESS_KEY,
     enabledAccessCode: ACCESS_CODES?.length > 0,
@@ -84,6 +95,9 @@ export const getServerGlobalConfig = async () => {
       },
       ollama: {
         fetchOnClient: !process.env.OLLAMA_PROXY_URL,
+      },
+      openai: {
+        modelString: proxyModels?.modelString,
       },
     }),
     oAuthSSOProviders: authEnv.NEXT_AUTH_SSO_PROVIDERS.trim().split(/[,，]/),

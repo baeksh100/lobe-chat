@@ -10,6 +10,8 @@ interface ProviderSpecificConfig {
   enabledKey?: string;
   fetchOnClient?: boolean;
   modelListKey?: string;
+  /** 환경변수 대신 쓸 모델 목록 문자열 (예: 프록시에서 받은 최신 목록) */
+  modelString?: string;
   withDeploymentName?: boolean;
 }
 
@@ -31,6 +33,7 @@ export const genServerAiProvidersConfig = async (
 
       const providerConfig = specificConfig[provider as keyof typeof specificConfig] || {};
       const modelString =
+        providerConfig.modelString ??
         process.env[providerConfig.modelListKey ?? `${providerUpperCase}_MODEL_LIST`];
 
       // 并发处理 extractEnabledModels 和 transformToAiModelList
