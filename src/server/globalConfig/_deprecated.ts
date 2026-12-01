@@ -16,6 +16,7 @@ export const genServerLLMConfig = (specificConfig: Record<any, any>) => {
       ] as ModelProviderCard;
       const providerConfig = specificConfig[provider as keyof typeof specificConfig] || {};
       const providerModelList =
+        providerConfig.modelString ??
         process.env[providerConfig.modelListKey ?? `${providerUpperCase}_MODEL_LIST`];
 
       config[provider] = {
