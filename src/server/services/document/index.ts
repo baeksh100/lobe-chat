@@ -1,5 +1,4 @@
 import { LobeChatDatabase } from '@lobechat/database';
-import { loadFile } from '@lobechat/file-loaders';
 import debug from 'debug';
 
 import { DocumentModel } from '@/database/models/document';
@@ -35,6 +34,8 @@ export class DocumentService {
 
     try {
       // 使用loadFile加载文件内容
+      // PDF·엑셀·워드 로더(pdfjs 등)는 무거워서, 서버가 켜질 때마다 불러오지 않고 실제로 파일을 읽을 때만 불러온다.
+      const { loadFile } = await import('@lobechat/file-loaders');
       const fileDocument = await loadFile(filePath);
 
       log(`${logPrefix} 文件解析成功 %O`, {
