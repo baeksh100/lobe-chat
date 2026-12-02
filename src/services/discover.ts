@@ -80,7 +80,7 @@ class DiscoverService {
     identifier: string;
     locale?: string;
     version?: string;
-  }): Promise<DiscoverMcpDetail> => {
+  }): Promise<DiscoverMcpDetail | undefined> => {
     const locale = globalHelpers.getCurrentLanguage();
     return lambdaClient.market.getMcpDetail.query({
       ...params,
@@ -122,7 +122,7 @@ class DiscoverService {
   getMCPPluginManifest = async (
     identifier: string,
     options: { install?: boolean } = {},
-  ): Promise<PluginManifest> => {
+  ): Promise<PluginManifest | undefined> => {
     const locale = globalHelpers.getCurrentLanguage();
 
     return lambdaClient.market.getMcpManifest.query({

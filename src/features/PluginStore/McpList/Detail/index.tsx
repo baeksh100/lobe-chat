@@ -51,6 +51,9 @@ const Detail = memo<DetailProps>(({ identifier: defaultIdentifier }) => {
       </Center>
     );
 
+  // the market may be unreachable, in which case the detail could not be loaded
+  if (!data) return <DetailLoading />;
+
   return (
     <DetailProvider config={data}>
       <Flexbox gap={16}>

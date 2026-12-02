@@ -16,7 +16,7 @@ export interface MCPAction {
   useFetchMcpDetail: (params: {
     identifier?: string;
     version?: string;
-  }) => SWRResponse<DiscoverMcpDetail>;
+  }) => SWRResponse<DiscoverMcpDetail | undefined>;
   useFetchMcpList: (params: McpQueryParams) => SWRResponse<McpListResponse>;
   useMcpCategories: (params: CategoryListQuery) => SWRResponse<CategoryItem[]>;
 }

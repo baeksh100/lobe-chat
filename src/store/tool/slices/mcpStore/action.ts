@@ -175,6 +175,13 @@ export const createMCPPluginStoreSlice: StateCreator<
           install: true,
         });
 
+        // the manifest could not be fetched (for example the market is unreachable)
+        if (!data) {
+          updateMCPInstallProgress(identifier, undefined);
+          updateInstallLoadingState(identifier, undefined);
+          return;
+        }
+
         // 步骤 2: 检查安装环境
         updateMCPInstallProgress(identifier, {
           progress: 30,

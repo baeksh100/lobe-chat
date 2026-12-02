@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { MarketSDK } from '@lobehub/market-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AssistantStore } from '@/server/modules/AssistantStore';
@@ -12,6 +13,13 @@ vi.mock('@/server/modules/AssistantStore');
 vi.mock('@/server/modules/PluginStore');
 vi.mock('@lobehub/market-sdk');
 vi.mock('@/utils/toolManifest');
+vi.mock('./marketToken', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./marketToken')>();
+  return {
+    ...actual,
+    getMarketAccessToken: vi.fn().mockResolvedValue('auto-issued-token'),
+  };
+});
 vi.mock('@/locales/resources', () => ({
   normalizeLocale: vi.fn((locale) => {
     if (locale === 'en-US') return 'en';
@@ -210,7 +218,7 @@ describe('DiscoverService', () => {
     (AssistantStore as any).mockImplementation(() => mockAssistantStore);
     (PluginStore as any).mockImplementation(() => mockPluginStore);
 
-    service = new DiscoverService();
+    service = new DiscoverService({ accessToken: 'test-token' });
     service.market = mockMarket;
   });
 
@@ -451,6 +459,55 @@ describe('DiscoverService', () => {
             identifier: 'mcp-1',
             related: expect.any(Array),
           }),
+        );
+      });
+    });
+
+    // 运营环境未持有 market 令牌时，这些查询会返回 401，探索页因此曾经整页失败
+    describe('when the market is unreachable', () => {
+      const marketError = new Error('Request failed: 401 Unauthorized - {"error":"unauthorized"}');
+
+      it('should return an empty page instead of throwing', async () => {
+        mockMarket.plugins.getPluginList.mockRejectedValueOnce(marketError);
+
+        const result = await service.getMcpList({ page: 2, pageSize: 12 });
+
+        expect(result).toEqual({
+          currentPage: 2,
+          items: [],
+          pageSize: 12,
+          totalCount: 0,
+          totalPages: 0,
+        });
+      });
+
+      it('should return no categories instead of throwing', async () => {
+        mockMarket.plugins.getCategories.mockRejectedValueOnce(marketError);
+
+        await expect(service.getMcpCategories({ locale: 'en-US' })).resolves.toEqual([]);
+      });
+
+      it('should return no mcp detail instead of throwing', async () => {
+        mockMarket.plugins.getPluginDetail.mockRejectedValueOnce(marketError);
+
+        await expect(service.getMcpDetail({ identifier: 'mcp-1' })).resolves.toBeUndefined();
+      });
+
+      it('should return no manifest instead of throwing', async () => {
+        mockMarket.plugins.getPluginManifest.mockRejectedValueOnce(marketError);
+
+        await expect(service.getMcpManifest({ identifier: 'mcp-1' })).resolves.toBeUndefined();
+      });
+    });
+
+    describe('without an access token from the caller', () => {
+      it('should use an automatically issued market token', async () => {
+        const tokenless = new DiscoverService();
+
+        await tokenless.getMcpList({});
+
+        expect(MarketSDK).toHaveBeenCalledWith(
+          expect.objectContaining({ accessToken: 'auto-issued-token' }),
         );
       });
     });

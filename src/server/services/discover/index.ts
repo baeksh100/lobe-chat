@@ -50,6 +50,8 @@ import { normalizeLocale } from '@/locales/resources';
 import { AssistantStore } from '@/server/modules/AssistantStore';
 import { PluginStore } from '@/server/modules/PluginStore';
 
+import { getMarketAccessToken, resolveDeviceId } from './marketToken';
+
 const log = debug('lobe-server:discover');
 
 export class DiscoverService {
@@ -57,7 +59,13 @@ export class DiscoverService {
   pluginStore = new PluginStore();
   market: MarketSDK;
 
+  /** access token supplied by the caller (the `mp_token` cookie), when there is one */
+  private readonly accessToken?: string;
+  /** market SDK bound to an automatically issued M2M token */
+  private authedMarket?: MarketSDK;
+
   constructor({ accessToken }: { accessToken?: string } = {}) {
+    this.accessToken = accessToken;
     this.market = new MarketSDK({
       accessToken,
       baseURL: process.env.MARKET_BASE_URL,
@@ -65,28 +73,28 @@ export class DiscoverService {
     log('DiscoverService initialized with market baseURL: %s', process.env.MARKET_BASE_URL);
   }
 
+  /**
+   * The market API answers `401 Missing bearer token` to anonymous requests, so a server side
+   * lookup without a token failed and took the whole discover page down with it. When the caller
+   * did not bring a token, an M2M token is issued for this deployment instead and reused by the
+   * next requests.
+   */
+  private resolveMarket = async (): Promise<MarketSDK> => {
+    if (this.accessToken) return this.market;
+
+    if (!this.authedMarket) {
+      const accessToken = await getMarketAccessToken();
+      this.authedMarket = new MarketSDK({
+        accessToken,
+        baseURL: process.env.MARKET_BASE_URL,
+      });
+    }
+
+    return this.authedMarket;
+  };
+
   async registerClient({ userAgent }: { userAgent?: string }) {
-    const getDeviceId = async (): Promise<string> => {
-      // 1. Vercel 环境下使用 VERCEL_PROJECT_ID
-      if (process.env.VERCEL_PROJECT_ID) {
-        return process.env.VERCEL_PROJECT_ID;
-      }
-
-      // 2. 桌面端使用 machine-id
-      if (isDesktop) {
-        try {
-          // 动态导入
-          const { machineId } = await import('node-machine-id');
-          return await machineId();
-        } catch (error) {
-          console.error('Failed to get machine-id:', error);
-        }
-      }
-
-      return 'unknown-device';
-    };
-
-    const deviceId = await getDeviceId();
+    const deviceId = await resolveDeviceId();
 
     const { client_id, client_secret } = await this.market.registerClient({
       clientName: `LobeHub ${isDesktop ? 'Desktop' : 'Web'}`,
@@ -213,7 +221,16 @@ export class DiscoverService {
   private _getAssistantList = async (locale?: string): Promise<DiscoverAssistantItem[]> => {
     log('_getAssistantList: locale=%s', locale);
     const normalizedLocale = normalizeLocale(locale);
-    const list = await this.assistantStore.getAgentIndex(normalizedLocale);
+    let list: Awaited<ReturnType<AssistantStore['getAgentIndex']>>;
+
+    try {
+      list = await this.assistantStore.getAgentIndex(normalizedLocale);
+    } catch (error) {
+      // the assistant index is a remote file; the discover page still renders without it
+      console.error('[discover] failed to fetch assistant index, returning empty list:', error);
+      return [];
+    }
+
     if (!list || !Array.isArray(list)) {
       log('_getAssistantList: no valid list found, returning empty array');
       return [];
@@ -421,89 +438,136 @@ export class DiscoverService {
     log('getMcpCategories: params=%O', params);
     const { locale } = params;
     const normalizedLocale = normalizeLocale(locale);
-    const result = await this.market.plugins.getCategories(
-      {
-        ...params,
-        locale: normalizedLocale,
-      },
-      {
-        next: {
-          revalidate: 3600,
+
+    try {
+      const market = await this.resolveMarket();
+      const result = await market.plugins.getCategories(
+        {
+          ...params,
+          locale: normalizedLocale,
         },
-      },
-    );
-    log('getMcpCategories: returning %d categories', result.length);
-    return result;
+        {
+          next: {
+            revalidate: 3600,
+          },
+        },
+      );
+      log('getMcpCategories: returning %d categories', result?.length ?? 0);
+      return result ?? [];
+    } catch (error) {
+      // the discover page has to render even when the MCP market cannot be reached
+      console.error('[discover] failed to fetch mcp categories, returning empty list:', error);
+      return [];
+    }
   };
 
   getMcpDetail = async (params: {
     identifier: string;
     locale?: string;
     version?: string;
-  }): Promise<DiscoverMcpDetail> => {
+  }): Promise<DiscoverMcpDetail | undefined> => {
     log('getMcpDetail: params=%O', params);
     const { locale } = params;
     const normalizedLocale = normalizeLocale(locale);
-    const mcp = await this.market.plugins.getPluginDetail(
-      { ...params, locale: normalizedLocale },
-      {
-        next: {
-          revalidate: 3600,
+
+    try {
+      const market = await this.resolveMarket();
+      const mcp = await market.plugins.getPluginDetail(
+        { ...params, locale: normalizedLocale },
+        {
+          next: {
+            revalidate: 3600,
+          },
         },
-      },
-    );
-    const list = await this.getMcpList({
-      category: mcp.category,
-      locale,
-      page: 1,
-      pageSize: 7,
-    });
-    const result = {
-      ...mcp,
-      related: list.items.filter((item) => item.identifier !== mcp.identifier).slice(0, 6),
-    };
-    log('getMcpDetail: returning mcp with %d related items', result.related.length);
-    return result;
+      );
+      if (!mcp) {
+        log('getMcpDetail: mcp not found for identifier=%s', params.identifier);
+        return;
+      }
+      const list = await this.getMcpList({
+        category: mcp.category,
+        locale,
+        page: 1,
+        pageSize: 7,
+      });
+      const result = {
+        ...mcp,
+        related: list.items.filter((item) => item.identifier !== mcp.identifier).slice(0, 6),
+      };
+      log('getMcpDetail: returning mcp with %d related items', result.related.length);
+      return result;
+    } catch (error) {
+      console.error('[discover] failed to fetch mcp detail, returning nothing:', error);
+      return;
+    }
   };
 
   getMcpList = async (params: McpQueryParams = {}): Promise<McpListResponse> => {
     log('getMcpList: params=%O', params);
     const { locale } = params;
     const normalizedLocale = normalizeLocale(locale);
-    const result = await this.market.plugins.getPluginList(
-      {
-        ...params,
-        locale: normalizedLocale,
-      },
-      {
-        next: {
-          revalidate: CacheRevalidate.List,
-          tags: [CacheTag.Discover, CacheTag.MCP],
+
+    try {
+      const market = await this.resolveMarket();
+      const result = await market.plugins.getPluginList(
+        {
+          ...params,
+          locale: normalizedLocale,
         },
-      },
-    );
-    log('getMcpList: returning %d items on page %d', result.items.length, result.currentPage);
-    return result;
+        {
+          next: {
+            revalidate: CacheRevalidate.List,
+            tags: [CacheTag.Discover, CacheTag.MCP],
+          },
+        },
+      );
+      if (!result) throw new Error('market returned no mcp list response');
+
+      log(
+        'getMcpList: returning %d items on page %d',
+        result.items?.length ?? 0,
+        result.currentPage,
+      );
+
+      return result;
+    } catch (error) {
+      // an unreachable MCP market must not break the discover home, an empty page is enough
+      console.error('[discover] failed to fetch mcp list, returning empty page:', error);
+      return {
+        currentPage: params.page ?? 1,
+        items: [],
+        pageSize: params.pageSize ?? 12,
+        totalCount: 0,
+        totalPages: 0,
+      };
+    }
   };
 
   getMcpManifest = async (params: { identifier: string; locale?: string; version?: string }) => {
     log('getMcpManifest: params=%O', params);
     const { locale } = params;
     const normalizedLocale = normalizeLocale(locale);
-    const result = await this.market.plugins.getPluginManifest(
-      {
-        ...params,
-        locale: normalizedLocale,
-      },
-      {
-        next: {
-          revalidate: CacheRevalidate.List,
-          tags: [CacheTag.Discover, CacheTag.MCP],
+
+    try {
+      const market = await this.resolveMarket();
+      const result = await market.plugins.getPluginManifest(
+        {
+          ...params,
+          locale: normalizedLocale,
         },
-      },
-    );
-    log('getMcpManifest: returning manifest for %s', params.identifier);
-    return result;
+        {
+          next: {
+            revalidate: CacheRevalidate.List,
+            tags: [CacheTag.Discover, CacheTag.MCP],
+          },
+        },
+      );
+      log('getMcpManifest: returning manifest for %s', params.identifier);
+      return result;
+    } catch (error) {
+      console.error('[discover] failed to fetch mcp manifest for %s:', params.identifier, error);
+      return;
+    }
   };
 
   // ============================== MCP Analytics ==============================
