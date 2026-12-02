@@ -32,6 +32,7 @@ interface ProxyCatalogModel {
   display_name?: unknown;
   id?: unknown;
   owned_by?: unknown;
+  vision?: unknown;
 }
 
 let cache: { expiresAt: number; value: ProxyModelList } | undefined;
@@ -56,7 +57,8 @@ export const buildProviderModelLists = (models: ProxyCatalogModel[]): Record<str
     const entry = `+${model.id}` +
       (typeof model.display_name === 'string' && clean(model.display_name)
         ? `=${clean(model.display_name)}`
-        : '');
+        : '') +
+      (model.vision === true ? '<:vision>' : '');
     const list = grouped.get(provider);
     if (list) list.push(entry);
     else grouped.set(provider, [entry]);
@@ -65,7 +67,7 @@ export const buildProviderModelLists = (models: ProxyCatalogModel[]): Record<str
   const providers: Record<string, ProxyProviderModelList> = {};
   for (const [provider, entries] of grouped) {
     providers[provider] = {
-      defaultModel: entries[0].slice(1).split('=')[0],
+      defaultModel: entries[0].slice(1).split(/[=<]/, 1)[0],
       modelString: ['-all', ...entries].join(','),
     };
   }
