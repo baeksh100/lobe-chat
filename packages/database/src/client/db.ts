@@ -38,15 +38,31 @@ export class DatabaseManager {
   private callbacks?: DatabaseLoadingCallbacks;
   private isLocalDBSchemaSynced = false;
 
-  // CDN 配置
-  private static WASM_CDN_URL =
-    'https://registry.npmmirror.com/@electric-sql/pglite/0.2.17/files/dist/postgres.wasm';
+  // PGlite 런타임 파일 위치
+  // 빌드 때 scripts/prebuild.mts가 node_modules의 같은 버전 파일을 public/pglite/<버전>/ 으로 복사한다.
+  // 해외 미러(registry.npmmirror.com) 대신 이 사이트(Vercel CDN)에서 받아 첫 실행을 빠르게 한다.
+  // 브라우저가 아닌 환경(테스트 등)에서는 기존 미러 주소를 그대로 쓴다.
+  private static PGLITE_VERSION = '0.2.17';
 
-  private static FSBUNDLER_CDN_URL =
-    'https://registry.npmmirror.com/@electric-sql/pglite/0.2.17/files/dist/postgres.data';
+  private static pgliteAssetURL(file: string) {
+    const version = DatabaseManager.PGLITE_VERSION;
+    if (typeof location !== 'undefined' && location.origin && location.origin !== 'null') {
+      return new URL(`/pglite/${version}/${file}`, location.origin).toString();
+    }
+    return `https://registry.npmmirror.com/@electric-sql/pglite/${version}/files/dist/${file}`;
+  }
 
-  private static VECTOR_CDN_URL =
-    'https://registry.npmmirror.com/@electric-sql/pglite/0.2.17/files/dist/vector.tar.gz';
+  private static get WASM_CDN_URL() {
+    return DatabaseManager.pgliteAssetURL('postgres.wasm');
+  }
+
+  private static get FSBUNDLER_CDN_URL() {
+    return DatabaseManager.pgliteAssetURL('postgres.data');
+  }
+
+  private static get VECTOR_CDN_URL() {
+    return DatabaseManager.pgliteAssetURL('vector.tar.gz');
+  }
 
   private constructor() {}
 

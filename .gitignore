@@ -80,6 +80,7 @@ coverage/
 # Service Worker
 # Serwist
 public/sw*
+public/pglite/
 public/swe-worker*
 
 # Generated files

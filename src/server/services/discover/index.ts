@@ -54,6 +54,14 @@ import { getMarketAccessToken, resolveDeviceId } from './marketToken';
 
 const log = debug('lobe-server:discover');
 
+/** 성공한 MCP 목록을 서버 인스턴스 메모리에 보관하는 시간과 최대 항목 수 */
+const MCP_LIST_CACHE_TTL_MS = 10 * 60 * 1000;
+const MCP_LIST_CACHE_MAX = 50;
+const mcpListCache = new Map<string, { expiresAt: number; value: McpListResponse }>();
+
+/** 테스트용: 메모리 캐시 비우기 */
+export const resetMcpListCache = () => mcpListCache.clear();
+
 export class DiscoverService {
   assistantStore = new AssistantStore();
   pluginStore = new PluginStore();
@@ -507,6 +515,15 @@ export class DiscoverService {
     const { locale } = params;
     const normalizedLocale = normalizeLocale(locale);
 
+    // 같은 서버 인스턴스 안에서는 성공한 목록을 잠시 재사용한다.
+    // (매 요청마다 마켓 토큰 발급과 목록 조회를 차례로 기다리지 않게)
+    const cacheKey = JSON.stringify({ ...params, locale: normalizedLocale });
+    const cached = mcpListCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      log('getMcpList: memory cache hit');
+      return cached.value;
+    }
+
     try {
       const market = await this.resolveMarket();
       const result = await market.plugins.getPluginList(
@@ -528,6 +545,9 @@ export class DiscoverService {
         result.items?.length ?? 0,
         result.currentPage,
       );
+
+      if (mcpListCache.size >= MCP_LIST_CACHE_MAX) mcpListCache.clear();
+      mcpListCache.set(cacheKey, { expiresAt: Date.now() + MCP_LIST_CACHE_TTL_MS, value: result });
 
       return result;
     } catch (error) {

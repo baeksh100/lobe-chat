@@ -120,6 +120,24 @@ const nextConfig: NextConfig = {
         source: '/videos/(.*).(mp4|webm|ogg|avi|mov|wmv|flv|mkv)',
       },
       {
+        // PGlite 런타임 파일: 경로에 버전이 들어 있어 내용이 바뀌지 않음
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=31536000, immutable',
+          },
+          {
+            key: 'CDN-Cache-Control',
+            value: 'public, max-age=31536000, immutable',
+          },
+          {
+            key: 'Vercel-CDN-Cache-Control',
+            value: 'public, max-age=31536000, immutable',
+          },
+        ],
+        source: '/pglite/:path*',
+      },
+      {
         headers: [
           {
             key: 'Cache-Control',
