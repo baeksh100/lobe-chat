@@ -170,3 +170,14 @@ describe('getProxyModelList', () => {
     expect(await getProxyModelList()).toBeUndefined();
   });
 });
+
+it('marks verified photo-capable proxy models without modifying their IDs', () => {
+  const { openai } = buildProviderModelLists([
+    { id: 'gpt-6.2-sol', owned_by: 'openai', vision: true },
+    { id: 'gpt-6.2-astra', owned_by: 'openai', vision: false },
+  ]);
+  expect(openai).toEqual({
+    defaultModel: 'gpt-6.2-sol',
+    modelString: '-all,+gpt-6.2-sol<:vision>,+gpt-6.2-astra',
+  });
+});
