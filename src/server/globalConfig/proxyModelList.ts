@@ -1,8 +1,10 @@
 /**
- * 1min-bridge(OpenAI 호환 프록시)의 /models 목록을 OPENAI_MODEL_LIST 형식으로 바꿔 준다.
+ * 1min-bridge(OpenAI 호환 프록시)의 /models 목록을 공급자별 OPENAI_MODEL_LIST 형식으로 나눠 준다.
  * - OPENAI_MODEL_LIST_FROM_PROXY=1 일 때만 동작하고, 서버의 OPENAI_PROXY_URL·OPENAI_API_KEY를 쓴다 (키는 브라우저로 나가지 않음).
+ * - 브리지는 모델마다 owned_by에 LobeChat 공급자 id(openai·anthropic·google·xai)를 달아 주므로,
+ *   여기서 그 값으로 묶어 각 AI 탭의 modelString을 만든다. (OpenAI 탭에 Claude가 섞이지 않게 하는 부분)
  * - 10분 캐시. 갱신 실패 시 직전 성공 목록을 유지하고 1분 뒤 다시 시도한다.
- * - 한 번도 성공하지 못하면 undefined를 돌려주어 기존 OPENAI_MODEL_LIST 환경변수를 그대로 쓴다.
+ * - 한 번도 성공하지 못하면 undefined를 돌려주어 각 공급자의 기존 *_MODEL_LIST 환경변수를 그대로 쓴다.
  *
  * Next.js는 전역 fetch를 패치해 `cache: 'no-store'` 호출을 '동적 렌더링 신호'로 취급한다.
  * 정적 페이지(/)를 만드는 중에 그 fetch가 실행되면 DYNAMIC_SERVER_USAGE 예외가 나고
@@ -16,19 +18,59 @@ const TTL_MS = 10 * 60_000;
 const RETRY_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 8_000;
 
-interface ProxyModelList {
+export interface ProxyProviderModelList {
   defaultModel: string;
   modelString: string;
+}
+
+export interface ProxyModelList {
+  /** LobeChat 공급자 id → 그 공급자만의 최신 모델 목록 */
+  providers: Record<string, ProxyProviderModelList>;
 }
 
 interface ProxyCatalogModel {
   display_name?: unknown;
   id?: unknown;
+  owned_by?: unknown;
 }
 
 let cache: { expiresAt: number; value: ProxyModelList } | undefined;
 
 const clean = (value: string) => value.replaceAll(/[,，=<>]/g, ' ').trim();
+
+/** 브리지가 준 공급자 id를 그대로 환경변수·모델 문자열에 쓰므로 형태를 제한한다. */
+const providerId = (value: unknown) => {
+  const id = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return /^[a-z0-9_-]{1,32}$/.test(id) ? id : 'openai';
+};
+
+/**
+ * 모델 목록을 공급자별 modelString으로 바꾼다.
+ * LobeChat의 parseModelString은 `-all`로 기본 카드를 모두 지우고 `+id=표시명`만 남긴다.
+ */
+export const buildProviderModelLists = (models: ProxyCatalogModel[]): Record<string, ProxyProviderModelList> => {
+  const grouped = new Map<string, string[]>();
+  for (const model of models) {
+    if (typeof model?.id !== 'string' || !model.id || /[,，=<>]/.test(model.id)) continue;
+    const provider = providerId(model.owned_by);
+    const entry = `+${model.id}` +
+      (typeof model.display_name === 'string' && clean(model.display_name)
+        ? `=${clean(model.display_name)}`
+        : '');
+    const list = grouped.get(provider);
+    if (list) list.push(entry);
+    else grouped.set(provider, [entry]);
+  }
+
+  const providers: Record<string, ProxyProviderModelList> = {};
+  for (const [provider, entries] of grouped) {
+    providers[provider] = {
+      defaultModel: entries[0].slice(1).split('=')[0],
+      modelString: ['-all', ...entries].join(','),
+    };
+  }
+  return providers;
+};
 
 /**
  * Node 내장 http/https로 GET 요청을 보내 JSON 본문을 돌려준다.
@@ -91,25 +133,10 @@ export const getProxyModelList = async (): Promise<ProxyModelList | undefined> =
       baseURL.replace(/\/+$/, '') + '/models',
       apiKey,
     )) as { data?: ProxyCatalogModel[] };
-    const models = (Array.isArray(body?.data) ? body.data : []).filter(
-      (model): model is { display_name?: unknown; id: string } =>
-        typeof model?.id === 'string' && !!model.id && !/[,，=<>]/.test(model.id),
-    );
-    if (models.length === 0) throw new Error('proxy model list empty');
+    const providers = buildProviderModelLists(Array.isArray(body?.data) ? body.data : []);
+    if (Object.keys(providers).length === 0) throw new Error('proxy model list empty');
 
-    const value: ProxyModelList = {
-      defaultModel: models[0].id,
-      modelString: [
-        '-all',
-        ...models.map(
-          (model) =>
-            `+${model.id}` +
-            (typeof model.display_name === 'string' && clean(model.display_name)
-              ? `=${clean(model.display_name)}`
-              : ''),
-        ),
-      ].join(','),
-    };
+    const value: ProxyModelList = { providers };
     cache = { expiresAt: Date.now() + TTL_MS, value };
     return value;
   } catch (error) {

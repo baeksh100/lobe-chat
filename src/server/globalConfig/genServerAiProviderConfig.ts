@@ -5,7 +5,7 @@ import * as AiModels from 'model-bank';
 import { getLLMConfig } from '@/envs/llm';
 import { extractEnabledModels, transformToAiModelList } from '@/utils/server/parseModels';
 
-interface ProviderSpecificConfig {
+export interface ProviderSpecificConfig {
   enabled?: boolean;
   enabledKey?: string;
   fetchOnClient?: boolean;

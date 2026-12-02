@@ -2,13 +2,14 @@ import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getProxyModelList, resetProxyModelListCache } from './proxyModelList';
+import { buildProviderModelLists, getProxyModelList, resetProxyModelListCache } from './proxyModelList';
 
 const catalog = {
   data: [
-    { display_name: 'GPT 6.2 Sol', id: 'gpt-6.2-sol' },
-    { display_name: 'Claude Opus 5.5', id: 'us.anthropic.claude-opus-5-5' },
-    { id: 'gpt-6.2-astra' },
+    { display_name: 'GPT 6.2 Sol', id: 'gpt-6.2-sol', owned_by: 'openai' },
+    { display_name: 'Claude Opus 5.5', id: 'us.anthropic.claude-opus-5-5', owned_by: 'anthropic' },
+    { id: 'gpt-6.2-astra', owned_by: 'openai' },
+    { display_name: 'Gemini 4 Hydrogen', id: 'gemini-4-hydrogen', owned_by: 'google' },
   ],
   object: 'list',
 };
@@ -43,6 +44,45 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
+describe('buildProviderModelLists', () => {
+  it('splits the bridge catalog by owned_by so each AI tab gets only its own models', () => {
+    expect(buildProviderModelLists(catalog.data)).toEqual({
+      anthropic: {
+        defaultModel: 'us.anthropic.claude-opus-5-5',
+        modelString: '-all,+us.anthropic.claude-opus-5-5=Claude Opus 5.5',
+      },
+      google: {
+        defaultModel: 'gemini-4-hydrogen',
+        modelString: '-all,+gemini-4-hydrogen=Gemini 4 Hydrogen',
+      },
+      openai: {
+        defaultModel: 'gpt-6.2-sol',
+        modelString: '-all,+gpt-6.2-sol=GPT 6.2 Sol,+gpt-6.2-astra',
+      },
+    });
+  });
+
+  it('falls back to openai for a missing or unusable owned_by', () => {
+    const providers = buildProviderModelLists([
+      { id: 'gpt-6.2-sol' },
+      { id: 'gpt-6.2-astra', owned_by: 'Not A Provider!' },
+    ]);
+    expect(Object.keys(providers)).toEqual(['openai']);
+    expect(providers.openai.modelString).toBe('-all,+gpt-6.2-sol,+gpt-6.2-astra');
+  });
+
+  it('skips models whose id cannot be written into a model string and sanitizes names', () => {
+    const providers = buildProviderModelLists([
+      { id: 'bad,id', owned_by: 'openai' },
+      { display_name: '<script>', id: 'good-model', owned_by: 'openai' },
+    ]);
+    expect(providers.openai).toEqual({
+      defaultModel: 'good-model',
+      modelString: '-all,+good-model=script',
+    });
+  });
+});
+
 describe('getProxyModelList', () => {
   beforeEach(() => {
     requests = [];
@@ -67,17 +107,18 @@ describe('getProxyModelList', () => {
     expect(requests).toHaveLength(0);
   });
 
-  it('builds a model string from the bridge catalog with the server key', async () => {
+  it('builds a model string per provider from the bridge catalog with the server key', async () => {
     const result = await getProxyModelList();
 
     expect(requests).toHaveLength(1);
     expect(requests[0].url).toBe('/v1/models');
     expect(requests[0].authorization).toBe('Bearer bridge-key');
-    expect(result).toEqual({
+    expect(result?.providers.openai).toEqual({
       defaultModel: 'gpt-6.2-sol',
-      modelString:
-        '-all,+gpt-6.2-sol=GPT 6.2 Sol,+us.anthropic.claude-opus-5-5=Claude Opus 5.5,+gpt-6.2-astra',
+      modelString: '-all,+gpt-6.2-sol=GPT 6.2 Sol,+gpt-6.2-astra',
     });
+    expect(result?.providers.anthropic?.defaultModel).toBe('us.anthropic.claude-opus-5-5');
+    expect(result?.providers.google?.defaultModel).toBe('gemini-4-hydrogen');
   });
 
   it('never goes through the Next.js patched global fetch (static render safety)', async () => {
@@ -88,7 +129,7 @@ describe('getProxyModelList', () => {
     });
     vi.stubGlobal('fetch', patchedFetch);
 
-    expect((await getProxyModelList())?.defaultModel).toBe('gpt-6.2-sol');
+    expect((await getProxyModelList())?.providers.openai?.defaultModel).toBe('gpt-6.2-sol');
     expect(patchedFetch).not.toHaveBeenCalled();
   });
 
@@ -97,10 +138,10 @@ describe('getProxyModelList', () => {
     await getProxyModelList();
     expect(requests).toHaveLength(1);
 
-    handler = jsonHandler(200, { data: [{ id: 'gpt-6.3-sol' }] });
+    handler = jsonHandler(200, { data: [{ id: 'gpt-6.3-sol', owned_by: 'openai' }] });
     now += 10 * 60_000 + 1;
 
-    expect((await getProxyModelList())?.defaultModel).toBe('gpt-6.3-sol');
+    expect((await getProxyModelList())?.providers.openai?.defaultModel).toBe('gpt-6.3-sol');
     expect(requests).toHaveLength(2);
   });
 
@@ -109,13 +150,13 @@ describe('getProxyModelList', () => {
     now += 10 * 60_000 + 1;
 
     handler = jsonHandler(502, { error: 'down' });
-    expect((await getProxyModelList())?.defaultModel).toBe('gpt-6.2-sol');
+    expect((await getProxyModelList())?.providers.openai?.defaultModel).toBe('gpt-6.2-sol');
     expect(requests).toHaveLength(2);
 
     // 10분이 지나지 않아도 1분 뒤에는 다시 시도한다.
-    handler = jsonHandler(200, { data: [{ id: 'gpt-6.3-sol' }] });
+    handler = jsonHandler(200, { data: [{ id: 'gpt-6.3-sol', owned_by: 'openai' }] });
     now += 60_000 + 1;
-    expect((await getProxyModelList())?.defaultModel).toBe('gpt-6.3-sol');
+    expect((await getProxyModelList())?.providers.openai?.defaultModel).toBe('gpt-6.3-sol');
     expect(requests).toHaveLength(3);
   });
 
@@ -127,15 +168,5 @@ describe('getProxyModelList', () => {
   it('returns undefined (env fallback) when the catalog is empty', async () => {
     handler = jsonHandler(200, { data: [] });
     expect(await getProxyModelList()).toBeUndefined();
-  });
-
-  it('skips models whose id cannot be written into OPENAI_MODEL_LIST', async () => {
-    handler = jsonHandler(200, {
-      data: [{ id: 'bad,id' }, { display_name: '<script>', id: 'good-model' }],
-    });
-    expect(await getProxyModelList()).toEqual({
-      defaultModel: 'good-model',
-      modelString: '-all,+good-model=script',
-    });
   });
 });
