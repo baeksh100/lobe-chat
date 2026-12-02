@@ -99,4 +99,17 @@ describe('useCategory', () => {
       expect(items.some((item) => item.key === 'extraSetting')).toBe(true);
     });
   });
+
+  it('should show the 1min.AI credit link and open the 1min.AI site', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    enableAuth = false;
+
+    const { result } = renderHook(() => useCategory(), { wrapper });
+    const item = result.current.find((entry) => entry.key === 'oneMinCredits');
+
+    expect(item?.label).toBe('userPanel.oneMinCredits');
+    act(() => item?.onClick?.());
+    expect(open).toHaveBeenCalledWith('https://app.1min.ai', '__blank');
+    open.mockRestore();
+  });
 });
