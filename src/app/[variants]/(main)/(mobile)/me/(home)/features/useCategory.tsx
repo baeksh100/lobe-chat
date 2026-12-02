@@ -2,6 +2,7 @@ import {
   Book,
   CircleUserRound,
   Cloudy,
+  Coins,
   Database,
   Download,
   Feather,
@@ -22,6 +23,8 @@ import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 
 import { useCategory as useSettingsCategory } from '../../settings/features/useCategory';
+
+const ONEMIN_CREDITS_URL = 'https://app.1min.ai';
 
 export const useCategory = () => {
   const router = useRouter();
@@ -77,6 +80,19 @@ export const useCategory = () => {
 
   /* ↑ cloud slot ↑ */
 
+  // 1min.AI API에는 잔액 조회 엔드포인트가 없어, 1min.AI 사이트로 바로 이동시킨다 (2026-12-02 실측).
+  const oneMinCredits: CellProps[] = [
+    {
+      icon: Coins,
+      key: 'oneMinCredits',
+      label: t('userPanel.oneMinCredits'),
+      onClick: () => window.open(ONEMIN_CREDITS_URL, '__blank'),
+    },
+    {
+      type: 'divider',
+    },
+  ];
+
   const data: CellProps[] = [
     {
       icon: Database,
@@ -125,6 +141,7 @@ export const useCategory = () => {
     /* ↓ cloud slot ↓ */
 
     /* ↑ cloud slot ↑ */
+    ...oneMinCredits,
     ...(canInstall ? pwa : []),
     ...(isLogin && !isServerMode ? data : []),
     ...(!hideDocs ? helps : []),
