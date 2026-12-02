@@ -6,7 +6,7 @@ import { AssistantStore } from '@/server/modules/AssistantStore';
 import { PluginStore } from '@/server/modules/PluginStore';
 import { AssistantSorts, ModelSorts, PluginSorts, ProviderSorts } from '@/types/discover';
 
-import { DiscoverService } from './index';
+import { DiscoverService, resetMcpListCache } from './index';
 
 // Mock external dependencies
 vi.mock('@/server/modules/AssistantStore');
@@ -169,6 +169,7 @@ describe('DiscoverService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetMcpListCache();
 
     // Setup AssistantStore mock
     mockAssistantStore = {
@@ -442,6 +443,41 @@ describe('DiscoverService', () => {
           }),
           expect.any(Object),
         );
+      });
+
+      it('should reuse a successful list from memory for the same query', async () => {
+        mockMarket.plugins.getPluginList.mockResolvedValue({
+          categories: [],
+          currentPage: 1,
+          items: [{ identifier: 'mcp-1' }],
+          pageSize: 12,
+          totalCount: 1,
+          totalPages: 1,
+        });
+
+        const first = await service.getMcpList({ page: 1, pageSize: 12 });
+        const second = await service.getMcpList({ page: 1, pageSize: 12 });
+
+        expect(second).toEqual(first);
+        expect(mockMarket.plugins.getPluginList).toHaveBeenCalledTimes(1);
+      });
+
+      it('should not cache a failed list', async () => {
+        mockMarket.plugins.getPluginList.mockRejectedValueOnce(new Error('market down'));
+        mockMarket.plugins.getPluginList.mockResolvedValueOnce({
+          categories: [],
+          currentPage: 1,
+          items: [{ identifier: 'mcp-1' }],
+          pageSize: 12,
+          totalCount: 1,
+          totalPages: 1,
+        });
+
+        const failed = await service.getMcpList({ page: 1, pageSize: 12 });
+        const retried = await service.getMcpList({ page: 1, pageSize: 12 });
+
+        expect(failed.items).toEqual([]);
+        expect(retried.items).toHaveLength(1);
       });
     });
 

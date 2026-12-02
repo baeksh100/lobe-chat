@@ -1,6 +1,6 @@
 import * as dotenv from 'dotenv';
 import { existsSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 const isDesktop = process.env.NEXT_PUBLIC_IS_DESKTOP_APP === '1';
@@ -74,6 +74,32 @@ const removeDirectories = async () => {
     }
   }
 };
+
+/**
+ * PGlite(브라우저 DB) 런타임 파일을 public/pglite/<버전>/ 으로 복사한다.
+ * packages/database/src/client/db.ts 가 이 경로에서 받으므로, 파일이 없으면 빌드를 멈춘다.
+ */
+const PGLITE_VERSION = '0.2.17';
+const PGLITE_FILES = ['postgres.wasm', 'postgres.data', 'vector.tar.gz'];
+
+const copyPgliteAssets = async () => {
+  const pkgDir = path.resolve(process.cwd(), 'node_modules/@electric-sql/pglite');
+  const { version } = JSON.parse(await readFile(path.join(pkgDir, 'package.json'), 'utf8'));
+  if (version !== PGLITE_VERSION) {
+    throw new Error(
+      `@electric-sql/pglite ${version} installed, but db.ts expects ${PGLITE_VERSION}. Update both together.`,
+    );
+  }
+
+  const outDir = path.resolve(process.cwd(), 'public/pglite', PGLITE_VERSION);
+  await mkdir(outDir, { recursive: true });
+  for (const file of PGLITE_FILES) {
+    await copyFile(path.join(pkgDir, 'dist', file), path.join(outDir, file));
+  }
+  console.log(`📦 Copied PGlite ${PGLITE_VERSION} assets to public/pglite`);
+};
+
+await copyPgliteAssets();
 
 // 执行删除操作
 console.log('Starting prebuild cleanup...');
