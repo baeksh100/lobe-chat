@@ -534,6 +534,7 @@ export class DiscoverService {
       // an unreachable MCP market must not break the discover home, an empty page is enough
       console.error('[discover] failed to fetch mcp list, returning empty page:', error);
       return {
+        categories: [],
         currentPage: params.page ?? 1,
         items: [],
         pageSize: params.pageSize ?? 12,

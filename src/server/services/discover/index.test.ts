@@ -473,6 +473,7 @@ describe('DiscoverService', () => {
         const result = await service.getMcpList({ page: 2, pageSize: 12 });
 
         expect(result).toEqual({
+          categories: [],
           currentPage: 2,
           items: [],
           pageSize: 12,
