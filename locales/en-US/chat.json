@@ -251,6 +251,12 @@
       }
     }
   },
+  "recentTopics": {
+    "agents": "Assistants",
+    "empty": "No conversations yet. Tap the top-right button to start one.",
+    "newChat": "New chat",
+    "title": "Recent chats"
+  },
   "regenerate": "Regenerate",
   "roleAndArchive": "Role and Archive",
   "search": {
