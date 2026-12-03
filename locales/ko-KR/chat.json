@@ -251,6 +251,12 @@
       }
     }
   },
+  "recentTopics": {
+    "agents": "도우미",
+    "empty": "아직 대화가 없어요. 오른쪽 위 버튼으로 새 대화를 시작하세요.",
+    "newChat": "새 대화",
+    "title": "최근 대화"
+  },
   "regenerate": "재생성",
   "roleAndArchive": "역할 및 아카이브",
   "search": {

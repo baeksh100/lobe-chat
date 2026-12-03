@@ -251,6 +251,12 @@
       }
     }
   },
+  "recentTopics": {
+    "agents": "助手",
+    "empty": "还没有对话，点击右上角开始新对话",
+    "newChat": "新对话",
+    "title": "最近对话"
+  },
   "regenerate": "重新生成",
   "roleAndArchive": "角色与记录",
   "search": {

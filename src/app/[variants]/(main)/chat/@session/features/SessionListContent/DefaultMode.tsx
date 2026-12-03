@@ -23,6 +23,7 @@ import Inbox from './Inbox';
 import SessionList from './List';
 import ConfigGroupModal from './Modals/ConfigGroupModal';
 import RenameGroupModal from './Modals/RenameGroupModal';
+import RecentTopics from './RecentTopics';
 
 const DefaultMode = memo(() => {
   const { t } = useTranslation('chat');
@@ -104,6 +105,7 @@ const DefaultMode = memo(() => {
 
   return (
     <>
+      {isMobile && <RecentTopics />}
       <Inbox />
       <CollapseGroup
         activeKey={sessionGroupKeys}
